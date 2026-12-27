@@ -25,6 +25,7 @@ import android.widget.FrameLayout;
 public class LoomHostActivity extends LoomActivity {
     private static final int LIGHT_BACKGROUND = 0xFFFFFFFF;
     private static final int DARK_BACKGROUND = 0xFF1C1C1E;
+    private static final int PERMISSION_REQUEST = 71;
 
     private FrameLayout frame;
     private ClipboardManager clipboard;
@@ -34,6 +35,7 @@ public class LoomHostActivity extends LoomActivity {
 
     private static native void nativeHostChanged(int[] state);
     private static native void nativeMemoryAsked();
+    private static native void nativePermissionAnswered(boolean granted);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -140,6 +142,22 @@ public class LoomHostActivity extends LoomActivity {
     public int[] attachHost() {
         attached = true;
         return state;
+    }
+
+    public boolean permitted(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public void askPermission(String permission) {
+        runOnUiThread(() -> requestPermissions(new String[] {permission}, PERMISSION_REQUEST));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == PERMISSION_REQUEST) {
+            nativePermissionAnswered(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
+        }
     }
 
     public String installStamp() {

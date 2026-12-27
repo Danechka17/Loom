@@ -26,6 +26,7 @@ struct Host {
 
 static HOST: OnceLock<Host> = OnceLock::new();
 static MEMORY_ASKED: AtomicBool = AtomicBool::new(false);
+static ANSWERS: Mutex<Vec<extern "C" fn(bool)>> = Mutex::new(Vec::new());
 static APPEARANCE_HEARD: Mutex<Option<extern "C" fn(bool)>> = Mutex::new(None);
 static SURROUNDINGS: Mutex<Surroundings> = Mutex::new(Surroundings { insets: [0; 4], dark: false });
 
@@ -109,6 +110,11 @@ extern "system" fn native_memory_asked<'local>(_env: EnvUnowned<'local>, _class:
     wake();
 }
 
+extern "system" fn native_permission_answered<'local>(_env: EnvUnowned<'local>, _class: JClass<'local>, granted: bool) {
+    let answers = std::mem::take(&mut *ANSWERS.lock().unwrap_or_else(PoisonError::into_inner));
+    answers.into_iter().for_each(|answer| answer(granted));
+}
+
 pub fn ask_memory() {
     MEMORY_ASKED.store(true, Ordering::Release);
 }
@@ -129,6 +135,7 @@ pub fn init(app: &AndroidApp) -> anyhow::Result<()> {
             [
                 NativeMethod::from_raw_parts(jni_str!("nativeHostChanged"), jni_str!("([I)V"), native_host_changed as *mut c_void),
                 NativeMethod::from_raw_parts(jni_str!("nativeMemoryAsked"), jni_str!("()V"), native_memory_asked as *mut c_void),
+                NativeMethod::from_raw_parts(jni_str!("nativePermissionAnswered"), jni_str!("(Z)V"), native_permission_answered as *mut c_void),
             ]
         };
         unsafe { env.register_native_methods(&class, &methods)? };
@@ -202,6 +209,21 @@ pub fn show_page_color(color: u32) {
 
 pub fn show_keyboard(visible: bool) {
     with_activity(|env, activity| env.call_method(activity, jni_str!("showKeyboard"), jni_sig!("(Z)V"), &[JValue::Bool(visible)]).map(drop));
+}
+
+#[ffi_export]
+pub fn loom_android_permitted(permission: char_p::Ref<'_>) -> bool {
+    with_activity(|env, activity| {
+        let name = env.new_string(permission.to_str())?;
+        env.call_method(activity, jni_str!("permitted"), jni_sig!("(Ljava/lang/String;)Z"), &[JValue::Object(&name)])?.z()
+    })
+    .unwrap_or(false)
+}
+
+#[ffi_export]
+pub fn loom_android_permission_ask(permission: char_p::Ref<'_>, answer: extern "C" fn(bool)) {
+    ANSWERS.lock().unwrap_or_else(PoisonError::into_inner).push(answer);
+    send(jni_str!("askPermission"), permission.to_str());
 }
 
 #[ffi_export]

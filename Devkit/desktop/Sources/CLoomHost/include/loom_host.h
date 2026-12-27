@@ -8,6 +8,12 @@
 #ifdef __ANDROID__
 void loom_android_log(const char *_Nonnull text);
 void loom_android_restart(void);
+typedef struct { uint8_t *_Nonnull data; size_t length; } LoomAndroidSamples;
+bool loom_android_permitted(const char *_Nonnull permission);
+void loom_android_permission_ask(const char *_Nonnull permission, void (*_Nonnull answer)(bool granted));
+int32_t loom_android_microphone_open(uint32_t id, void (*_Nonnull changed)(uint32_t id));
+ptrdiff_t loom_android_microphone_read(uint32_t id, LoomAndroidSamples samples);
+void loom_android_microphone_close(uint32_t id);
 void loom_android_ime_state(uint64_t session, uint32_t flags, int32_t limit, const char *_Nonnull text, int32_t sel_start, int32_t sel_end, int32_t comp_start, int32_t comp_end, uint64_t commits, uint64_t ack_seq, bool restart);
 uint32_t loom_android_ime_text_len(void);
 uint8_t loom_android_ime_text_byte(uint32_t index);
