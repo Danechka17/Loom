@@ -593,6 +593,13 @@ private final class DesktopKeyframes {
 
     var isPaused: Bool { pause.isPaused }
 
+    var spins: Bool { loops && onlyNumbers && retiming == nil && letters == nil && tracks["rotation"] != nil && source.values.keys.allSatisfy { $0 == "rotation" } }
+
+    func rotation(at now: Double) -> Double? {
+        guard let progress = progress(at: now), let degrees = tracks["rotation"]?.value(at: progress), degrees.isFinite else { return nil }
+        return degrees
+    }
+
     func follow(_ pauses: Bool, at now: Double) { pause.follow(pauses && loops, at: now) }
 
     private func progress(at now: Double) -> Double? { clock.progress(at: pause.time(at: now)) }
@@ -1070,6 +1077,11 @@ final class Animations {
     }
 
     func pausesLoops(_ e: Element) -> Bool { pausesHere?(e) == true }
+
+    func spin(_ e: Element) -> ((Double) -> Double?)? {
+        guard timed.isEmpty, lag == 0, tail == 0, !pausesLoops(e), let motion = found(e), !motion.running, motion.settling == nil, let frames = motion.frames, frames.spins, !frames.isPaused else { return nil }
+        return { frames.rotation(at: $0) }
+    }
 
     func isPaused(_ e: Element) -> Bool {
         guard pausesHere != nil, let motion = found(e), !motion.running, motion.settling == nil else { return false }

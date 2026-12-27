@@ -10,7 +10,7 @@ pub(super) mod soft;
 
 pub use {cycle::Steps, damage::SHOWS_DAMAGE};
 #[cfg(all(test, feature = "capture"))]
-pub use {cycle::loom_path_cycle, part::{loom_part_begin, loom_part_end}, layer::{loom_fade_begin, loom_fade_end, loom_mix_end, loom_round_begin, loom_round_end}, soft::{loom_blur_begin, loom_blur_end}};
+pub use {cycle::loom_path_cycle, part::{loom_part_begin, loom_part_end}, layer::{loom_fade_begin, loom_fade_end, loom_mix_end, loom_round_begin, loom_round_end}, soft::{loom_blur_begin, loom_blur_end, loom_turn_begin, loom_turn_end}};
 
 use super::{
     backdrop::Backdrop,

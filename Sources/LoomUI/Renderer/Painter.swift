@@ -1117,9 +1117,12 @@ public final class Painter {
         if let offset = moving?.offset { canvas.t = canvas.t.moved(Double(offset.x), Double(offset.y)) }
         if raisedTabs == nil, let tabs, e === tabs.container, e !== tabs.group { drawMarker(tabs, canvas.moved(Double(e.frame.minX), Double(e.frame.minY), opacity: 1)) }
         let leaf = !e.hasChildren
-        let (shown, wakeUnlessCulled) = oldSide(e).map { ($0, nil) } ?? animated(e, deferringWake: leaf)
-        var culled = false
-        defer { if let wakeUnlessCulled, !culled { again(wakeUnlessCulled) } }
+        let (shown, wakeUnlessCulled, spinWake) = oldSide(e).map { ($0, nil, nil) } ?? animated(e, deferringWake: leaf, retaining: leaf && e.kind == .image)
+        var culled = false, isSpun = false
+        defer {
+            if let wakeUnlessCulled, !culled { again(wakeUnlessCulled) }
+            if let spinWake, !isSpun { again(spinWake) }
+        }
         let swipe = swipes.swipe(e), tab = tabs?.pose(of: e, at: time), pin = rowPins?.pose(of: e, at: time)
         if tab?.moves == true || pin?.moves == true { again(1.0 / 60) }
         if look.oneSided, (shown?.turn ?? Turn(e)).facesAway { return }
@@ -1175,6 +1178,12 @@ public final class Painter {
         watch?.sample(e, c.t.bounds(bounds), c.alpha)
         #endif
         let area = c.t.area(bounds)
+        if spinWake != nil, let shown, let angle = animations.spin(e), spins(e, look, shown, canvas, c, moving: moving != nil, swipe: swipe != nil, tab: tab != nil, pin: pin != nil, side: side != nil, path: path != nil, tilt: tilt != nil, bend: bend != nil) {
+            isSpun = true
+            let reach = 2 * (bounds.width * bounds.width + bounds.height * bounds.height).squareRoot() * c.t.magnitude
+            guard area.touches(visible, within: 60 + reach) else { return cull() }
+            return spin(e, look, shown, canvas, c, bounds, shown.radii.clamped(frame.size), resting: c.place, visible, angle)
+        }
         if !drawsGone, !isBetweenFrames, animations.matches(e), swapSide?.old == nil {
             spoil()
             animations.note(e, c.place.bounds(bounds), e.kind == .circle ? look.radii(e, frame.size) : shown?.radii.clamped(frame.size) ?? look.radii(e, frame.size))
@@ -1284,6 +1293,33 @@ public final class Painter {
                 rewind(to: start)
             }
             content(c, visible)
+        }
+    }
+
+    private func spins(_ e: Element, _ look: Look, _ shown: Moving, _ canvas: Canvas, _ c: Canvas, moving: Bool, swipe: Bool, tab: Bool, pin: Bool, side: Bool, path: Bool, tilt: Bool, bend: Bool) -> Bool {
+        guard !isBetweenFrames, !isPresenting, !isCopying, !isGuarded, !look.guarded, look.blend == nil, !look.oneSided, shown.rectMask == nil, shown.revealMask == nil, shown.shadow == nil, (shown.blur ?? 0) == 0, !shown.turn.isDeep else { return false }
+        guard !moving, !swipe, !tab, !pin, !side, !path, !tilt, !bend, !animations.matches(e), swapSide == nil, look.children == nil else { return false }
+        return presses.current(e, at: time) == nil && externalGlassPose(e, size: shown.frame.size) == nil && c.alpha >= canvas.alpha * 0.999
+    }
+
+    private func spin(_ e: Element, _ look: Look, _ shown: Moving, _ canvas: Canvas, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, resting: Affine, _ visible: Area, _ angle: @escaping (Double) -> Double?) {
+        let now = animations.clock(e, at: time), speed = animations.clock(e, at: time + 1) - now
+        let isSeen = !animations.stands(e) && !RenderWindows.current.isOccluded, kept = shown.shown, frame = shown.frame
+        guard angle(now) != nil else { return again(1.0 / 60) }
+        play { [weak self] elapsed in
+            guard let self, let degrees = angle(now + elapsed * speed) else { return nil }
+            var next = kept, c = c
+            next.turn.angle = degrees
+            c.t = self.pose(e, next.turn, frame).then(canvas.t)
+            let spun = Moving(KeptLook(next), frame), start = self.stage, asked = (self.wake, self.paced)
+            defer { (self.wake, self.paced) = asked }
+            func content(_ c: Canvas, _ visible: Area) { self.compose(e, look, spun, c, bounds, radii, resting: resting, visible) }
+            let turns = !c.t.isEven && !(c.t.isUniform && self.turnsExactly(e, look, spun))
+            if !turns || !c.turned(visible, content) {
+                self.rewind(to: start)
+                content(c, visible)
+            }
+            return isSeen ? 1.0 / 60 : nil
         }
     }
 
@@ -1616,23 +1652,24 @@ public final class Painter {
 
     func animated(_ e: Element) -> Moving? { animated(e, deferringWake: false).look }
 
-    private func animated(_ e: Element, deferringWake: Bool) -> (look: Moving?, wakeUnlessCulled: Double?) {
+    private func animated(_ e: Element, deferringWake: Bool, retaining: Bool = false) -> (look: Moving?, wakeUnlessCulled: Double?, spinWake: Double?) {
         animations.follow(e)
-        guard animations.covers(e), !isFixture || e.style.scrub != nil else { return (nil, nil) }
+        guard animations.covers(e), !isFixture || e.style.scrub != nil else { return (nil, nil, nil) }
         let rest = rest(of: e), known = animations.known(e)
-        if animations.rests(known, rest) { return (nil, nil) }
+        if animations.rests(known, rest) { return (nil, nil, nil) }
         let shown = animations.shown(e, known, rest, palette: palette, reduced: reducesMotion) { model(e) }
         guard shown.running || e.style.scrub != nil || shown.look.revealMask != nil || shown.look.rectMask != nil || shown.look.reveal != nil else {
             animations.settle(e, rest)
-            return (nil, nil)
+            return (nil, nil, nil)
         }
         animations.play(e, rest, opacity: shown.look.opacity)
         if shown.running, !animations.stands(e), !animations.isPaused(e) {
             let wake = max(1.0 / 60, animations.pause(of: e) ?? 0)
-            if deferringWake, animations.canSleepWhenCulled(e) { return (shown.look, wake) }
+            if deferringWake, animations.canSleepWhenCulled(e) { return (shown.look, wake, nil) }
+            if retaining, animations.spin(e) != nil { return (shown.look, nil, wake) }
             again(wake)
         }
-        return (shown.look, nil)
+        return (shown.look, nil, nil)
     }
 
     func shown(_ e: Element) -> (look: Shown, running: Bool) {

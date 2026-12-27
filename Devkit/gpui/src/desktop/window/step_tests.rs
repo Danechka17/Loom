@@ -29,6 +29,7 @@ enum Content {
     Offbeat,
     Gone,
     Parts,
+    Hand,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -59,6 +60,7 @@ thread_local! {
     static WAIT: Cell<Option<f64>> = const { Cell::new(None) };
     static ENDS: Cell<f64> = const { Cell::new(f64::INFINITY) };
     static MARKS: RefCell<Vec<(u32, f32, f32)>> = const { RefCell::new(Vec::new()) };
+    static HAND: RefCell<Option<std::sync::Arc<gpui::RenderImage>>> = const { RefCell::new(None) };
 }
 
 fn block(x: f32, y: f32, w: f32, h: f32, color: u32) {
@@ -89,6 +91,36 @@ extern "C" fn mark_again(part: u32, elapsed: f64) -> f64 {
     assert!(!loom_path_cycle(COLORS.as_slice().into(), time, EVERY));
     mark(x, y, time);
     wait(time)
+}
+
+fn hand(x: f32, y: f32, time: f64) {
+    let (sin, cos) = (((time * 0.7).fract() * std::f64::consts::TAU) as f32).sin_cos();
+    let (cx, cy) = (x + 8., y + 8.);
+    assert!(loom_turn_begin());
+    let data = HAND.with_borrow_mut(|hand| {
+        hand.get_or_insert_with(|| {
+            let image = gpui::BgraImage::from_bgra(3, 9, [0x30, 0x3b, 0xff, 0xff].repeat(27)).unwrap();
+            std::sync::Arc::new(gpui::RenderImage::from_frames([gpui::ImageFrame { image, delay: Duration::ZERO }]))
+        }).clone()
+    });
+    let bounds = gpui::Bounds { origin: gpui::point(px(x + 7.), px(y)), size: gpui::size(px(3.), px(9.)) };
+    image(crate::desktop::media::Draw { bounds, image: bounds, radii: Default::default(), opacity: 1., data });
+    assert!(loom_turn_end(cos, sin, -sin, cos, cx - cos * cx + sin * cy, cy - sin * cx - cos * cy, 1.));
+}
+
+extern "C" fn hand_again(part: u32, elapsed: f64) -> f64 {
+    let (_, x, y) = MARKS.with_borrow(|marks| *marks.iter().find(|mark| mark.0 == part).unwrap());
+    let time = LAST.get() + elapsed;
+    hand(x, y, time);
+    wait(time)
+}
+
+fn turning(x: f32, y: f32, time: f64) {
+    loom_part_begin();
+    hand(x, y, time);
+    let part = loom_part_end(wait(time), hand_again);
+    MARKS.with_borrow_mut(|marks| marks.push((part, x, y)));
+    PLAYED.set(PLAYED.get() & (part > 0 || wait(time) < 0.));
 }
 
 fn moving(x: f32, y: f32, time: f64) {
@@ -289,6 +321,10 @@ extern "C" fn draw(_: f32, _: f32, _: f32, time: f64) {
             loom_path_stroke(COLORS[turn] & 0xffffff00 | 0x40, 3.3, 1, 1);
         }
         Content::Gone => {}
+        Content::Hand => {
+            (0..20).for_each(|at| block(5. * at as f32, 50., 4., 8., 0xffffff80));
+            turning(10., 10., time);
+        }
         Content::Parts => PARTS.with_borrow(|parts| parts.iter().for_each(|part| show(part, time))),
     }
     if !PLAYED.get() {
@@ -406,6 +442,62 @@ fn a_step_shows_what_a_whole_frame_shows() {
             assert!((7..=8).contains(&(after.1 - before.1)), "{content:?} painted {} times", after.1 - before.1);
         }
     });
+}
+
+#[test]
+fn a_turned_picture_that_turns_for_ever_is_a_part_that_shows_what_a_whole_frame_shows() {
+    let _guard = exclusive();
+    for (wait, scale) in [(1. / 60., 1.), (EVERY, 2.), (1. / 60., 1.5)] {
+        WAIT.set(Some(wait));
+        let whole: Vec<_> = (1..=9).map(|step| fresh(Content::Hand, scale, moment(step))).collect();
+        assert!(whole.windows(2).all(|pair| pair[0] != pair[1]), "it turns");
+        let mut stand = Stand::new(Content::Hand, scale);
+        let before = stand.painted();
+        for (step, whole) in (1..).zip(&whole) {
+            stand.pass(moment(step));
+            assert!(stand.pixels() == *whole, "every {wait} s at {scale}, step {step}");
+        }
+        let after = stand.painted();
+        assert_eq!(after.0, before.0, "every {wait} s at {scale}: staged");
+        assert!((9..=10).contains(&(after.1 - before.1)), "every {wait} s at {scale}: painted {} times", after.1 - before.1);
+    }
+    WAIT.set(None);
+}
+
+#[test]
+fn a_turned_picture_that_stops_leaves_a_window_at_rest() {
+    let _guard = exclusive();
+    (WAIT.set(Some(1. / 60.)), ENDS.set(moment(3)));
+    let whole = fresh(Content::Hand, 1., moment(3));
+    let mut stand = Stand::new(Content::Hand, 1.);
+    let staged = stand.painted().0;
+    (1..=2).for_each(|step| stand.pass(moment(step)));
+    assert_eq!(stand.painted().0, staged);
+    stand.pass(moment(3));
+    let ended = stand.painted();
+    assert_eq!(ended.0, staged + 1);
+    (4..=60).for_each(|step| stand.pass(moment(step)));
+    assert!(stand.pixels() == whole);
+    assert_eq!(stand.painted(), ended);
+    (WAIT.set(None), ENDS.set(f64::INFINITY));
+}
+
+#[test]
+fn a_turned_picture_paints_only_itself() {
+    let _guard = exclusive();
+    WAIT.set(Some(1. / 60.));
+    let plain: Vec<_> = (1..=8).map(|step| fresh(Content::Hand, 1., moment(step))).collect();
+    SHOWS_DAMAGE.set(true);
+    let mut stand = Stand::new(Content::Hand, 1.);
+    stand.pass(moment(1));
+    for (step, shots) in (2..).zip(plain.windows(2)) {
+        let items = painted_items();
+        stand.pass(moment(step));
+        let (mark, color) = marked(&stand.pixels(), &shots[1], 120).unwrap();
+        assert!(color == GREEN && mark[2] - mark[0] <= 24 && mark[3] - mark[1] <= 24, "step {step}: {mark:?}");
+        assert!(painted_items() - items <= 4, "step {step}: {} items", painted_items() - items);
+    }
+    WAIT.set(None);
 }
 
 #[test]
