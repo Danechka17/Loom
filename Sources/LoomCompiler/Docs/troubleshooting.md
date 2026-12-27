@@ -39,6 +39,7 @@ Messages from `loomc` and surprises at run time, each with its cause and fix. Re
 | `time.tick keeps waking the app …` (also `time.now`) | A clock runs while the screen is open, but nothing on the screen reads its state | The replacement in the message (the `state` topic, A clock nothing reads) |
 | A warning about `.frame(...)` followed by `.padding(...)` | Padding on a fixed axis is inside the frame | Use `margin` for space outside |
 | A warning about translated text in a fixed width and height | A longer language wraps to more lines than the frame holds | Drop the fixed height, or add `.lineLimit(n)` (the `text` topic) |
+| A `loomc check` warning about an animated size, padding or spacing on a view with a large subtree | The number animates the layout of 12 or more views, which are laid out again on every frame | `.offset(x:y:)`, `.scale(…)` or `.opacity(…)` on the view, or the number on a small view; `.clip()` for a section that opens (`animation` topic, Size changes) |
 | `skipped: <screen> does not compile` | The test or mock file's screen has an error | Fix the error reported under the screen |
 
 ## Rows that wait for a request
