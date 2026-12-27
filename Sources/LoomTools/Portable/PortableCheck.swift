@@ -327,6 +327,11 @@ public enum LoomPortableCheck {
                             let source = site.file.map { URL(fileURLWithPath: $0, relativeTo: file.deletingLastPathComponent()).standardizedFileURL.path } ?? file.path
                             found.issues.append(LoomCheckIssue(file: source, line: site.line, column: site.column, severity: "warning", message: FixedTextCheck.message))
                         }
+                        let frameSource = try? String(contentsOf: file, encoding: .utf8)
+                        for site in FrameWorkCheck.sites(doc, source: frameSource) {
+                            let source = site.file.map { URL(fileURLWithPath: $0, relativeTo: file.deletingLastPathComponent()).standardizedFileURL.path } ?? file.path
+                            found.issues.append(LoomCheckIssue(file: source, line: site.line, column: site.column, severity: "warning", message: FrameWorkCheck.message))
+                        }
                         let cost = LoomScreenCost.estimate(doc)
                         let budget = try LoomScreenBudget(doc, file: file)
                         found.costs[file.path] = cost
