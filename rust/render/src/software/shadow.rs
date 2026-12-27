@@ -42,6 +42,7 @@ impl Painter<'_> {
             frame,
             radius: (f64::from(radius) + spread).max(0.),
             corners: [radius > 0.; 4],
+            smooth: false,
         };
         let device = Affine {
             a: self.scale,
