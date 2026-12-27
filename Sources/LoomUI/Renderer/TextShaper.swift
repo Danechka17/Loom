@@ -174,7 +174,8 @@ final class HostTextShaper: LoomTextShaper {
     static func breaks(in text: String) -> [Int] { (0..<loom_text_breaks(plain(text))).map { Int(loom_text_break($0)) } }
 
     func readingParts(of text: String) -> [LoomReadingPart] {
-        (0..<loom_text_levels(Self.plain(text))).map { index in
+        if text.utf8.allSatisfy({ $0 < 0x80 }) { return [] }
+        return (0..<loom_text_levels(Self.plain(text))).map { index in
             let part = loom_text_level(index)
             return LoomReadingPart(end: Int(part.end), level: Int(part.level), paragraph: Int(part.paragraph))
         }
@@ -193,10 +194,9 @@ final class HostTextShaper: LoomTextShaper {
         let cut = cuts[key.face]
         return withFonts(for: cut.face) {
             let count = loom_text_shape(Self.plain(key.text), cut.face.family, Float(cut.face.size), Float(cut.face.weight), Self.flags(cut), Float(key.kern))
-            return (0..<count).map { index in
-                let cluster = loom_text_cluster(index)
-                return LoomGlyphCluster(range: NSRange(location: Int(cluster.start), length: Int(cluster.length)), advance: CGFloat(cluster.advance), hasColor: cluster.color)
-            }
+            var read = [LoomTextCluster](repeating: LoomTextCluster(), count: Int(count))
+            guard loom_text_clusters_copy(&read, read.count) else { return [] }
+            return read.map { LoomGlyphCluster(range: NSRange(location: Int($0.start), length: Int($0.length)), advance: CGFloat($0.advance), hasColor: $0.color) }
         }
     }
 

@@ -51,6 +51,11 @@ typedef struct {
 } LoomTextExtent;
 uint32_t loom_text_shape(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, float kern);
 LoomTextCluster loom_text_cluster(uint32_t index);
+typedef struct { LoomTextCluster *_Nonnull data; size_t length; } LoomClusterBuffer;
+bool loom_text_clusters_read(LoomClusterBuffer out);
+static inline bool loom_text_clusters_copy(LoomTextCluster *_Nonnull data, size_t length) {
+    return length > 0 && loom_text_clusters_read((LoomClusterBuffer){data, length});
+}
 uint32_t loom_text_breaks(const char *_Nonnull text);
 uint32_t loom_text_break(uint32_t index);
 typedef struct {

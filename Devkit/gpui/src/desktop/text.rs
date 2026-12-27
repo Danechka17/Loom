@@ -2388,6 +2388,17 @@ pub fn loom_text_cluster(index: u32) -> LoomTextCluster {
 }
 
 #[ffi_export]
+pub fn loom_text_clusters_read(mut out: c_slice::Mut<'_, LoomTextCluster>) -> bool {
+    STATE.with_borrow(|s| {
+        let fits = !s.clusters.is_empty() && s.clusters.len() == out.len();
+        if fits {
+            out.copy_from_slice(&s.clusters);
+        }
+        fits
+    })
+}
+
+#[ffi_export]
 pub fn loom_text_breaks(text: char_p::Ref<'_>) -> u32 {
     let _stage = stages::enter(stages::Stage::Shaping);
     let text = text.to_str();
@@ -3937,6 +3948,24 @@ pub mod tests {
         .unwrap();
         install(bundled());
         assert!(!loom_ink_begin());
+    }
+
+    #[test]
+    fn the_clusters_of_a_text_are_read_in_one_call() {
+        std::thread::spawn(|| {
+            assert!(loom_ink_begin());
+            let count = loom_text_shape(c"Hello, \u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}".into(), c"IBM Plex Sans".into(), 20., 400., 0, 0.) as usize;
+            assert!(count > 0);
+            let one_by_one: Vec<_> = (0..count as u32).map(|index| loom_text_cluster(index)).collect();
+            let mut all = vec![LoomTextCluster::default(); count];
+            assert!(loom_text_clusters_read((&mut all[..]).into()));
+            assert_eq!(all, one_by_one);
+            let mut short = vec![LoomTextCluster::default(); count + 1];
+            assert!(!loom_text_clusters_read((&mut short[..]).into()));
+            loom_ink_end();
+        })
+        .join()
+        .unwrap();
     }
 
     #[test]
