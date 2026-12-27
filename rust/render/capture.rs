@@ -39,6 +39,10 @@ impl CaptureHistory {
     }
 }
 
+fn first_surface(surface: Surface, effects: bool) -> Surface {
+    Surface { effects, ..surface }
+}
+
 pub struct Capture {
     context: TestAppContext,
     handle: Option<AnyWindowHandle>,
@@ -96,11 +100,7 @@ impl Capture {
                     text::install(window.text_system().clone());
                     effects = window.supports_backdrop_effects() && super::glass::is_allowed();
                     if !cfg!(target_os = "macos") {
-                        let initial = Surface {
-                            effects,
-                            scale: window.scale_factor(),
-                            ..surface
-                        };
+                        let initial = first_surface(surface, effects);
                         result = presenter
                             .borrow_mut()
                             .update(initial, revision, input)
@@ -193,5 +193,25 @@ impl Capture {
         }
         image::RgbaImage::from_raw(extent.width.0 as u32, extent.height.0 as u32, bytes)
             .ok_or(Error::Surface)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_update_of_a_capture_keeps_the_requested_scale() {
+        for scale in [1., 1.5, 2.] {
+            let surface = Surface {
+                width: 40.,
+                height: 30.,
+                scale,
+                effects: false,
+            };
+            let first = first_surface(surface, true);
+            assert_eq!(first.scale, scale);
+            assert!(first.effects);
+        }
     }
 }
