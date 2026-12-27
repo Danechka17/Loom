@@ -351,7 +351,7 @@ fn argument_mistakes_have_the_codes_of_swift() {
     assert_eq!(code("open", "\"route\":\"/nowhere/absent.loom\""), ("not_found".into(), "Screen /nowhere/absent.loom not found.".into()));
     assert_eq!(code("close", ""), ("not_found".into(), "A modal not found.".into()));
     assert_eq!(code("back", "\"window\":2"), ("not_found".into(), "Window 2 not found.".into()));
-    assert_eq!(code("step", "\"direction\":\"sideways\"").0, "bad_argument");
+    assert_eq!(code("step", "\"direction\":\"sideways\"").0, "disabled");
     assert_eq!(code("step", "").0, "disabled");
     for name in ["tree", "shot", "record_start", "record_stop", "replay", "mock", "stubs"] {
         assert_eq!(code(name, "").0, "unsupported");

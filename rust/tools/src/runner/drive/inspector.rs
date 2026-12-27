@@ -305,19 +305,9 @@ impl<'a> Host<'a> {
         }
     }
 
-    fn step(&self, request: &crate::inspector::Request) -> Result<Record, Error> {
-        if let Some(direction) = request.string("direction")
-            && direction != "forward"
-            && direction != "back"
-        {
-            return Err(Error::bad_argument("direction"));
-        }
-        if let Some(name) = request.string("screen")
-            && !self.stack.iter().any(|e| e.name == name)
-        {
-            return Err(Error::not_found(&format!("Screen {name}")));
-        }
-        // A recording of frames to step through is the part of `record_start`.
+    /// Steps through the frames of a recording. Nothing is recorded yet (`record_start` is
+    /// another part), and Swift refuses in the same way before it looks at the arguments.
+    fn step(&self, _: &crate::inspector::Request) -> Result<Record, Error> {
         Err(Error::new("disabled", DISABLED_RECORDING))
     }
 
