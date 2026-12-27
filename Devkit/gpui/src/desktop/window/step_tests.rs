@@ -29,6 +29,7 @@ enum Content {
     Offbeat,
     Gone,
     Parts,
+    Dots,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -89,6 +90,19 @@ extern "C" fn mark_again(part: u32, elapsed: f64) -> f64 {
     assert!(!loom_path_cycle(COLORS.as_slice().into(), time, EVERY));
     mark(x, y, time);
     wait(time)
+}
+
+fn dot(index: usize, time: f64) {
+    let wave = ((time * 7. - index as f64 * 0.15) * std::f64::consts::TAU).sin() as f32 * 0.5 + 0.5;
+    let size = 5. * (0.8 + 0.4 * wave);
+    let (x, y) = (10. + 9. * index as f32 + (5. - size) / 2., 10. + (5. - size) / 2.);
+    loom_quad(x, y, size, size, size / 2., size / 2., size / 2., size / 2., 0xffcc0000 | (0x4d as f32 + wave * 0xb2 as f32) as u32, 0., 0);
+}
+
+extern "C" fn dot_again(part: u32, elapsed: f64) -> f64 {
+    let index = MARKS.with_borrow(|marks| marks.iter().position(|mark| mark.0 == part).unwrap());
+    dot(index, LAST.get() + elapsed);
+    wait(LAST.get() + elapsed)
 }
 
 fn moving(x: f32, y: f32, time: f64) {
@@ -289,6 +303,13 @@ extern "C" fn draw(_: f32, _: f32, _: f32, time: f64) {
             loom_path_stroke(COLORS[turn] & 0xffffff00 | 0x40, 3.3, 1, 1);
         }
         Content::Gone => {}
+        Content::Dots => (0..3).for_each(|index| {
+            loom_part_begin();
+            dot(index, time);
+            let part = loom_part_end(wait(time), dot_again);
+            MARKS.with_borrow_mut(|marks| marks.push((part, 0., 0.)));
+            PLAYED.set(PLAYED.get() & (part > 0 || wait(time) < 0.));
+        }),
         Content::Parts => PARTS.with_borrow(|parts| parts.iter().for_each(|part| show(part, time))),
     }
     if !PLAYED.get() {
@@ -406,6 +427,27 @@ fn a_step_shows_what_a_whole_frame_shows() {
             assert!((7..=8).contains(&(after.1 - before.1)), "{content:?} painted {} times", after.1 - before.1);
         }
     });
+}
+
+#[test]
+fn dots_that_fade_and_swell_step_as_a_whole_frame_shows_and_never_stage_the_screen() {
+    let _guard = exclusive();
+    for scale in [1., 1.5, 2.] {
+        WAIT.set(Some(1. / 60.));
+        let times: Vec<_> = (1..=9).map(|step| 10.001 + f64::from(step) * EVERY).collect();
+        let whole: Vec<_> = times.iter().map(|time| fresh(Content::Dots, scale, *time)).collect();
+        assert!(whole.windows(2).all(|pair| pair[0] != pair[1]), "the dots change at {scale}");
+        let mut stand = Stand::new(Content::Dots, scale);
+        let before = stand.painted();
+        for (time, whole) in times.iter().zip(&whole) {
+            stand.pass(*time);
+            assert!(stand.pixels() == *whole, "{scale} at {time}");
+        }
+        let after = stand.painted();
+        assert_eq!(after.0 - before.0, 0, "staged at {scale}");
+        assert!((9..=10).contains(&(after.1 - before.1)), "painted {} times at {scale}", after.1 - before.1);
+    }
+    WAIT.set(None);
 }
 
 #[test]

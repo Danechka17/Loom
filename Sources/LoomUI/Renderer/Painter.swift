@@ -164,6 +164,7 @@ public final class Painter {
     }
     private var hidesDividers = false
     private var isCalm = false
+    var retainsLoops = true
     private var isSettled = true
     private var skipsContainers = false
     private var replays = false
@@ -313,8 +314,24 @@ public final class Painter {
         let wait = draw(0), part = loom_part_end(wait ?? -1) { RenderWindows.parts[RenderWindows.current.id]?[$0]?($1) ?? -1 }
         guard let wait else { return }
         guard part > 0 else { return wait > 0 ? pace(wait) : again(1.0 / 60) }
-        RenderWindows.parts[RenderWindows.current.id, default: [:]][part] = draw
+        RenderWindows.keep(draw, as: part, in: RenderWindows.current.id)
         spoil()
+    }
+
+    private func playsLoop(_ e: Element, _ look: Look, _ shown: Moving, _ canvas: Canvas, _ bounds: CGRect, _ radii: Radii, _ visible: Area) -> Bool {
+        guard retainsLoops, isCalm, isSettled, transitions.isEmpty, ripples.isEmpty, bodies == nil, swapSide == nil, !isCopying, !isGuarded, !look.guarded, !look.isFractional, !canvas.isShifted, !canvas.isBetween, look.children == nil,
+              !animations.matches(e), let loop = animations.loop(e, from: shown.shown, palette: palette) else { return false }
+        let frame = shown.frame
+        play { [weak self] elapsed in
+            guard let self else { return nil }
+            let (moving, wait) = loop(elapsed)
+            var c = canvas
+            c.alpha *= moving.opacity
+            c.t = self.pose(e, moving.turn, frame).then(canvas.t)
+            if c.alpha > 0.001 { self.compose(e, look, moving, c, bounds, radii, resting: c.place, visible) }
+            return wait
+        }
+        return true
     }
 
     func expect(_ seconds: Double) {
@@ -1118,8 +1135,8 @@ public final class Painter {
         if raisedTabs == nil, let tabs, e === tabs.container, e !== tabs.group { drawMarker(tabs, canvas.moved(Double(e.frame.minX), Double(e.frame.minY), opacity: 1)) }
         let leaf = !e.hasChildren
         let (shown, wakeUnlessCulled) = oldSide(e).map { ($0, nil) } ?? animated(e, deferringWake: leaf)
-        var culled = false
-        defer { if let wakeUnlessCulled, !culled { again(wakeUnlessCulled) } }
+        var culled = false, isRetained = false
+        defer { if let wakeUnlessCulled, !culled, !isRetained { again(wakeUnlessCulled) } }
         let swipe = swipes.swipe(e), tab = tabs?.pose(of: e, at: time), pin = rowPins?.pose(of: e, at: time)
         if tab?.moves == true || pin?.moves == true { again(1.0 / 60) }
         if look.oneSided, (shown?.turn ?? Turn(e)).facesAway { return }
@@ -1201,6 +1218,11 @@ public final class Painter {
                 bendCapture = .cancelled
                 return
             }
+        }
+        if wakeUnlessCulled != nil, let shown, bend == nil, blur == 0, tilt == nil, swipe == nil, tab == nil, pin == nil, side == nil, moving == nil, path == nil, look.blend == nil,
+           playsLoop(e, look, shown, canvas, bounds, radii, visible) {
+            isRetained = true
+            return
         }
         func content(_ c: Canvas, _ visible: Area) {
             if let color = tilt?.color { c.fill(bounds, radii, color) }
@@ -1629,7 +1651,7 @@ public final class Painter {
         animations.play(e, rest, opacity: shown.look.opacity)
         if shown.running, !animations.stands(e), !animations.isPaused(e) {
             let wake = max(1.0 / 60, animations.pause(of: e) ?? 0)
-            if deferringWake, animations.canSleepWhenCulled(e) { return (shown.look, wake) }
+            if deferringWake, animations.canSleepWhenCulled(e) || retainsLoops && animations.loops(e) { return (shown.look, wake) }
             again(wake)
         }
         return (shown.look, nil)

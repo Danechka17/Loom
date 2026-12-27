@@ -546,6 +546,7 @@ private final class DesktopKeyframes {
     private var retiming: LoomKeyframeRetiming?
     private let loops: Bool
     private var pause = LoomPausedLoop()
+    let staysInPlace: Bool
 
     init(_ frames: LoomKeyframes, limits: LoomMotionLimits, for element: Element, at now: Double, mediaOffset: Double, on clock: (Double) -> Double) {
         let k = limits.limited(frames)
@@ -589,6 +590,16 @@ private final class DesktopKeyframes {
         onlyNumbers = !k.sampled && k.timeline == nil && k.colors.isEmpty && k.lists.isEmpty && k.params.isEmpty && k.events.isEmpty &&
             k.values.keys.allSatisfy { channels[$0] != nil }
         letters = LoomLetterTrack(k, for: element, isSampled: isSampled, y: channels["y"])
+        staysInPlace = loops && onlyNumbers && retiming == nil && mask == nil && rectMask == nil && matrices == nil && path == nil && fill == nil && letters == nil && !reveals && !movesMask &&
+            k.copies == nil && k.values.keys.allSatisfy { Self.retained.contains($0) }
+    }
+
+    private static let retained: Set<String> = ["opacity", "scale", "scaleX", "scaleY", "x", "y"]
+
+    func shown(_ e: Element, from base: Shown, palette: Palette, at now: Double, host: Double) -> (look: Moving, wait: Double?) {
+        var out = base
+        let plays = apply(e, to: &out, palette: palette, at: now, host: host, ends: false)
+        return (Moving(out), plays ? max(1.0 / 60, rest(at: now) ?? 0) : nil)
     }
 
     var isPaused: Bool { pause.isPaused }
@@ -1062,6 +1073,17 @@ final class Animations {
     func shownOpacity(of e: Element) -> Double? {
         guard let motion = motion(of: e), motion.paint == paint else { return nil }
         return motion.shownOpacity
+    }
+
+    func loops(_ e: Element) -> Bool {
+        guard timed.isEmpty, lag == 0, tail == 0, let motion = found(e), !motion.running, motion.settling == nil else { return false }
+        return motion.frames.map { $0.staysInPlace && !$0.isPaused } == true
+    }
+
+    func loop(_ e: Element, from base: Shown, palette: Palette) -> ((Double) -> (look: Moving, wait: Double?))? {
+        guard loops(e), let frames = found(e)?.frames else { return nil }
+        let start = clock(e, at: time), speed = clock(e, at: time + 1) - start, host = time - lag + mediaOffset
+        return { elapsed in frames.shown(e, from: base, palette: palette, at: start + elapsed * speed, host: host + elapsed) }
     }
 
     func canSleepWhenCulled(_ e: Element) -> Bool {

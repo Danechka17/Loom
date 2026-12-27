@@ -9,6 +9,7 @@ final class MotionLimitsDesktopTests: XCTestCase {
         init(_ source: String, limits: LoomMotionLimits) throws {
             try super.init(source, CGSize(width: 200, height: 200), paper: Ink(1, 1, 1), follows: true)
             painter.animations.limits = limits
+            painter.retainsLoops = false
         }
 
         @discardableResult

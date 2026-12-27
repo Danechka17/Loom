@@ -42,6 +42,7 @@ final class InactivePauseTests: OpenStageTestCase {
         window.root.addSubview(view)
         view.updateNow()
         stage = try DesktopStage(window, title: "Marks")
+        (view.surface as? Screen)?.painter.retainsLoops = false
         start = HeldClock.start
         for _ in 0 ..< 3 { draw(at: 0) }
         return view

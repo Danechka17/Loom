@@ -6,7 +6,10 @@ import XCTest
 
 final class AnimationTests: XCTestCase {
     private final class Stage: PaintStage {
-        init(_ source: String) throws { try super.init(source, CGSize(width: 200, height: 200), paper: Ink(1, 1, 1), follows: true) }
+        init(_ source: String) throws {
+            try super.init(source, CGSize(width: 200, height: 200), paper: Ink(1, 1, 1), follows: true)
+            painter.retainsLoops = false
+        }
 
         @discardableResult
         func draw(_ time: Double, _ changes: [String: Value] = [:]) -> Double? { frame(time, changes) }

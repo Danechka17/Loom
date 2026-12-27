@@ -107,6 +107,13 @@ public enum RenderWindows {
     public static var drawsFrames = false
     public static var ahead = 0.0
     public static var parts: [UInt32: [UInt32: (Double) -> Double?]] = [:]
+    private static let recentParts: UInt32 = 2048
+
+    static func keep(_ draw: @escaping (Double) -> Double?, as part: UInt32, in window: UInt32) {
+        parts[window, default: [:]][part] = draw
+        guard part > Self.recentParts, parts[window]?.count ?? 0 > Int(Self.recentParts) else { return }
+        for old in parts[window]?.keys.filter({ $0 < part - Self.recentParts }) ?? [] { parts[window]?[old] = nil }
+    }
     static var isAppActive: () -> Bool = loom_app_active
     static var isActive: Bool { all.count > 1 ? isAppActive() : Screen.isWindowActive() }
     static var isUnderViewer: Bool { isActive && all.contains { $0.stage?.showsViewer == true } }
