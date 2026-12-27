@@ -1,0 +1,21 @@
+state items = range(40)
+state viewing = 0
+on show(n) { withAnimation(0.35) { viewing = n } }
+ZStack {
+    ScrollView {
+        LazyGrid(columns: 4, spacing: 2) {
+            for it in items key it {
+                if viewing == it + 1 { Rect().fill(.surface).frame(width: "100%").aspect(1) }
+                else { ZStack { Rect().fill("#336699").fillWidth().fillHeight(); Image("photo").contentMode("fill").fillWidth().fillHeight() }.clip().frame(width: "100%").aspect(1).matchedGeometry("media-\(it + 1)") }
+            }
+        }
+    }.fillWidth().fillHeight().blur(viewing > 0 ? 18 : 0).animation(.smooth).id("grid")
+    if viewing > 0 {
+        ZStack {
+            Rect().fill("#000000cc").fillWidth().fillHeight().transition(.fade)
+            VStack(spacing: 14) {
+                ZStack { Rect().fill("#336699").fillWidth().fillHeight(); Image("photo").contentMode("fill").fillWidth().fillHeight() }.clip().fillWidth().frame(height: 200).cornerRadius(12).matchedGeometry("media-\(viewing)")
+            }.padding(24)
+        }.fillWidth().fillHeight()
+    }
+}.background(.background)

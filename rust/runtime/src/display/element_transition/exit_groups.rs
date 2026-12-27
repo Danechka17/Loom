@@ -894,7 +894,7 @@ impl ExitGroups {
             let skip = match arrival {
                 None => true,
                 Some(new) => {
-                    let arrival = commands.iter().position(|command| command.element == new).unwrap_or(commands.len());
+                    let arrival = commands.iter().position(|command| command.element == new).unwrap_or(0);
                     self.samples.iter().any(|sample| sample.id == id && sample.painted_at(commands) > arrival)
                 }
             };

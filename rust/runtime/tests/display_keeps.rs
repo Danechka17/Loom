@@ -690,3 +690,17 @@ fn a_hosted_view_isnt_asked_for_while_its_entrance_is_unseen() {
     });
     assert_eq!(seen, [(1, 0), (1, 0), (1, 1)]);
 }
+
+#[test]
+fn a_leaving_view_gives_up_its_matched_part_at_once_when_the_arrival_has_not_drawn_yet() {
+    let bytes = page(include_str!("fixtures/display-take-flight.txt"));
+    let mut shown = Shown::open(&bytes);
+    shown.present(1.0);
+    shown.session.step(&[Event::Handler("show", &[Input::Int(2)])]).unwrap();
+    shown.present(1.0);
+    shown.present(1.5);
+    shown.session.step(&[Event::Handler("show", &[Input::Int(0)])]).unwrap();
+    shown.present(1.5);
+    let exits = &shown.display.drawing().unwrap().exits;
+    assert_eq!(exits.skipped.len(), 1);
+}
