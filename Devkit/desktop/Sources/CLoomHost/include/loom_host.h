@@ -21,6 +21,7 @@ typedef struct {
 #ifdef __ANDROID__
 void loom_android_appearance(void (*_Nonnull changed)(bool dark));
 void loom_android_leave(void);
+void loom_android_with_activity(void (*_Nonnull call)(void *_Nonnull env, void *_Nonnull activity));
 LoomHostRect loom_android_insets(void);
 #endif
 

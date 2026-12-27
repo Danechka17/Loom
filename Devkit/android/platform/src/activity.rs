@@ -182,6 +182,14 @@ pub fn open_link(link: &str) {
 }
 
 #[ffi_export]
+pub fn loom_android_with_activity(call: extern "C" fn(*mut c_void, *mut c_void)) {
+    with_activity(|env, activity| {
+        call(env.get_raw().cast(), activity.as_raw().cast());
+        Ok(())
+    });
+}
+
+#[ffi_export]
 pub fn loom_android_leave() {
     with_activity(|env, activity| env.call_method(activity, jni_str!("leave"), jni_sig!("()V"), &[]).map(drop));
 }
