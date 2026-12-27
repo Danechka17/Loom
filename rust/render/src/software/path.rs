@@ -47,7 +47,8 @@ impl Painter<'_> {
                 let (fill, stroke) = if matches!(path.style, PathStyle::Fill { .. }) { (white, [0.; 4]) } else { ([0.; 4], white) };
                 layer.draw_path(&elements, device, fill, even_odd, stroke, &pen, 0.0..1.0, &lengths)?;
                 let stops = gradient.stops.slice(self.list.stops).ok_or(Error::Index)?;
-                let Some(mut shown) = self.gradient(image, &elements, device, gradient.angle, stops)? else {
+                let reach = pen.width * self.scale / 2. * pen.miter_limit.max(1.) + 1.;
+                let Some(mut shown) = self.gradient(image, &elements, device, gradient.angle, stops, reach)? else {
                     return Ok(());
                 };
                 shown.keep_alpha(&layer)?;
@@ -81,6 +82,7 @@ impl Painter<'_> {
         device: Affine,
         angle: f32,
         stops: &[ColorStop],
+        reach: f64,
     ) -> Result<Option<PictureLayer>, PaintError> {
         let (Some(first), Some(last)) = (stops.first(), stops.last()) else { return Ok(None) };
         let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
@@ -110,8 +112,8 @@ impl Painter<'_> {
         let colors: Vec<[f32; 4]> = if flat { vec![bgra(last.color)] } else { stops.iter().map(|s| bgra(s.color)).collect() };
         let places: Vec<f64> = stops.iter().map(|s| (f64::from(s.at) - f64::from(first.at)) / span).collect();
         // A whole-pixel box around the path, so the gradient adds no soft edge of its own.
-        let (l, t) = (left.floor(), top.floor());
-        let (w, h) = (right.ceil() - l, bottom.ceil() - t);
+        let (l, t) = ((left - reach).floor(), (top - reach).floor());
+        let (w, h) = ((right + reach).ceil() - l, (bottom + reach).ceil() - t);
         if !(w > 0. && h > 0.) {
             return Ok(None);
         }

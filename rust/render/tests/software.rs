@@ -1127,3 +1127,17 @@ fn a_gradient_path_runs_along_the_angle_inside_the_shape() {
     assert!(bottom[0] > 190 && bottom[2] < 70, "{bottom:?}");
     assert_eq!(px(&down, 0, 1), px(&down, 7, 1));
 }
+
+#[test]
+fn a_stroked_path_with_a_gradient_colours_only_the_stroke() {
+    use loom_render::list::{ColorStop, PathStyle::Stroke};
+    let stops = [ColorStop { at: 0., color: 0xff0000ff }, ColorStop { at: 1., color: 0x0000ffff }];
+    let dash = loom_render::TableRange { start: 0, count: 0 };
+    let style = Stroke { width: 2., miter: 4., cap: 0, join: 0, dash };
+    let line = drawn_with(style, &[0, 1], &[0., 3., 8., 3.], 1., Some((90., &stops))).unwrap();
+    let px = |x: usize, y: usize| line.bgra().as_chunks::<4>().0[y * 8 + x];
+    let (left, right) = (px(0, 2), px(7, 3));
+    assert!(left[3] == 255 && left[2] > 200 && left[0] < 40, "{left:?}");
+    assert!(right[3] == 255 && right[0] > 200 && right[2] < 40, "{right:?}");
+    assert_eq!((px(3, 0), px(3, 5)), ([0; 4], [0; 4]));
+}
