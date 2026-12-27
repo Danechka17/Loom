@@ -21,7 +21,7 @@ public enum LoomFingerReach {
             self = .scrolls
             return
         }
-        self = !isInScroll && hit { $0.style.onMenu != nil && !$0.style.disabled || $0.scrollsContent } == nil ? .dragsAtOnce : .dragsAfterHold
+        self = !isInScroll && hit { $0.style.onMenu != nil && $0.style.onLongPress == nil && !$0.style.disabled || $0.scrollsContent } == nil ? .dragsAtOnce : .dragsAfterHold
     }
 }
 

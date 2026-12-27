@@ -1,5 +1,6 @@
-import LoomCore
+import LoomCompiler
 import XCTest
+@testable import LoomCore
 
 final class FingerDragTests: XCTestCase {
     private let start = CGPoint(x: 40, y: 60)
@@ -67,5 +68,12 @@ final class FingerDragTests: XCTestCase {
         _ = follow(.held, 0, .dragsAfterHold)
         XCTAssertEqual(follow(.cancelled), [])
         XCTAssertFalse(finger.isClaimed)
+    }
+
+    func testAViewWithItsOwnHoldTakesTheFingerAtOnceEvenWithAMenu() throws {
+        for (hold, reach) in [("", LoomFingerReach.dragsAfterHold), (".onLongPress {}", .dragsAtOnce)] {
+            let root: Element = LoomRuntime(document: try LoomCompiler.compile("Rect().onDrag {}.onMenu {}" + hold)).root
+            XCTAssertEqual(LoomFingerReach(isInScroll: false, isInteractive: { _ in false }) { $0(root) ? root : nil }, reach)
+        }
     }
 }
