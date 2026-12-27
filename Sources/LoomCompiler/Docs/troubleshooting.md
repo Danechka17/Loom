@@ -37,6 +37,7 @@ Messages from `loomc` and surprises at run time, each with its cause and fix. Re
 | `regexMatches can't read this pattern and always returns nil` | The pattern uses syntax that Loom doesn't have | The message names the reason and the character; the `stdlib` topic lists what a pattern may contain |
 | `time.tick keeps waking the app …` (also `time.now`) | A clock runs while the screen is open, but nothing on the screen reads its state | The replacement in the message (the `state` topic, A clock nothing reads) |
 | A warning about `.frame(...)` followed by `.padding(...)` | Padding on a fixed axis is inside the frame | Use `margin` for space outside |
+| A warning about translated text in a fixed width and height | A longer language wraps to more lines than the frame holds | Drop the fixed height, or add `.lineLimit(n)` (the `text` topic) |
 | `skipped: <screen> does not compile` | The test or mock file's screen has an error | Fix the error reported under the screen |
 
 ## Rows that wait for a request
