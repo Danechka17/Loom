@@ -1141,3 +1141,36 @@ fn a_stroked_path_with_a_gradient_colours_only_the_stroke() {
     assert!(right[3] == 255 && right[0] > 200 && right[2] < 40, "{right:?}");
     assert_eq!((px(3, 0), px(3, 5)), ([0; 4], [0; 4]));
 }
+
+fn panel(program: u32, shadow: bool) -> loom_render::list::Glass {
+    loom_render::list::Glass {
+        shadow,
+        frost: None,
+        program: loom_render::TableRange { start: 0, count: program },
+        panel: Quad {
+            shape: BoxShape { frame: Frame { x: 1., y: 1., width: 4., height: 3. }, radii: [0.; 4], smooth: false },
+            color: 0xff0000ff,
+            border: 0.,
+            border_color: 0,
+            gradient: None,
+        },
+    }
+}
+
+#[test]
+fn a_flat_glass_panel_is_its_shadow_and_then_its_fill() {
+    let paint_glass = |glass: loom_render::list::Glass| {
+        let list = DisplayList { commands: &[Command::Glass(0)], glass: &[glass], programs: &[0; 4], ..Default::default() };
+        paint(surface(1.), list, &Display::default())
+    };
+    let flat = paint_glass(panel(0, false)).unwrap();
+    let px = |image: &loom_render::picture_layer::PictureLayer, x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 8 + x];
+    assert_eq!(px(&flat, 2, 2), [0, 0, 255, 255]);
+    assert_eq!(px(&flat, 2, 4), [0; 4]);
+    // The shadow lies one point lower and under the fill, so the row below is dark and soft.
+    let shaded = paint_glass(panel(0, true)).unwrap();
+    assert_eq!(px(&shaded, 2, 2), [0, 0, 255, 255]);
+    let below = px(&shaded, 2, 4);
+    assert!(below[3] > 0 && below[3] < 60 && below[..3] == [0; 3], "{below:?}");
+    assert!(matches!(paint_glass(panel(4, false)), Err(loom_render::software::PaintError::Unsupported("glass lens"))));
+}
