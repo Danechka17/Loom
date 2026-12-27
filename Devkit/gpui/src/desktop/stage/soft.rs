@@ -555,6 +555,9 @@ impl Group {
     }
 
     fn add(&mut self, clip: Bounds<Pixels>, bounds: Bounds<Pixels>, part: Part) {
+        if matches!(&part, Part::Picture(_, _, _, opacity, _) if *opacity <= 0.) || matches!(&part, Part::Glyph { color, .. } if color.a <= 0.) {
+            return;
+        }
         let seen = bounds.intersect(&clip);
         if seen.is_empty() {
             return;
@@ -3402,6 +3405,27 @@ mod tests {
         for ([b, g, r, a], shown) in bgra.into_iter().zip(map.data().as_chunks::<4>().0) {
             assert_eq!(*shown, [r.min(a), g.min(a), b.min(a), a]);
         }
+    }
+
+    #[test]
+    fn a_picture_without_opacity_does_not_change_what_a_blur_captures() {
+        let _guard = exclusive();
+        reset();
+        let green = painted(10, 5, [0, 128, 0, 255]);
+        let frame = |hidden: bool| {
+            start_plain();
+            loom_blur_begin();
+            square(100., 100.);
+            if hidden {
+                let place = rect(300., 100., 80., 40.);
+                super::super::image(media::Draw { bounds: place, image: place, radii: Corners::default(), opacity: 0., data: green.clone() });
+            }
+            assert!(loom_blur_end(2.));
+            let (bounds, image) = images().pop().unwrap();
+            (bounds, at(&image, 0.5, 0.5))
+        };
+        assert_eq!(frame(true), frame(false));
+        reset();
     }
 
     #[test]
