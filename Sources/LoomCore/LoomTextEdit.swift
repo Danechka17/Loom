@@ -140,18 +140,22 @@ public struct LoomTextEdit: Equatable, Sendable {
         c.unicodeScalars.first.map { (0x5D0...0x5F2).contains($0.value) || (0xFB1D...0xFB4F).contains($0.value) } ?? false
     }
 
+    /// A pictograph such as 😀, 👍🏽 or 🇷🇺. Moving and deleting by words takes a run of them as a word of its own, not as a gap between words.
+    public static func isEmoji(_ c: Character) -> Bool {
+        let scalars = c.unicodeScalars
+        return scalars.contains { $0.properties.isEmojiPresentation } || scalars.count > 1 && scalars.contains { $0.value > 0x7F && $0.properties.isEmoji }
+    }
+
     public func word(from offset: Int, forward: Bool) -> Int {
         var at = index(character(at: offset))
         if !forward, at < index(offset) { at = text.index(after: at) }
-        func skip(_ letters: Bool) {
-            while forward ? at < text.endIndex : at > text.startIndex {
-                let next = forward ? at : text.index(before: at)
-                guard Self.isWord(text, next) == letters else { return }
-                at = forward ? text.index(after: at) : next
-            }
+        func group(_ at: String.Index) -> Int { Self.isWord(text, at) ? 1 : Self.isEmoji(text[at]) ? 2 : 0 }
+        func next() -> String.Index? { forward ? at < text.endIndex ? at : nil : at > text.startIndex ? text.index(before: at) : nil }
+        func skip(_ wanted: Int) {
+            while let next = next(), group(next) == wanted { at = forward ? text.index(after: at) : next }
         }
-        skip(false)
-        skip(true)
+        skip(0)
+        if let next = next() { skip(group(next)) }
         return at.utf16Offset(in: text)
     }
 
