@@ -153,26 +153,23 @@ impl CodeBuffer {
         from..from.max(to)
     }
 
+    /// The characters before an offset, or none when the offset is inside a character.
     fn characters_before(&self, offset: usize) -> Option<usize> {
         let line = self.lines.line(offset);
         let start = self.lines.offset(line);
         let offset = offset.min(self.text.len());
-        if offset > start && offset < self.text.len() && is_trail(self.text[offset]) && is_lead(self.text[offset - 1]) {
-            return None;
-        }
-        let segment = string(&self.text[start..offset.max(start)]);
-        let _ = segment;
-        let whole = string(&self.text[start..]);
-        let mut reached = 0;
+        let end = if line < self.lines.line_count() { self.lines.offset(line + 1) } else { self.text.len() };
+        let whole = string(&self.text[start..end]);
+        let mut reached = start;
         let mut count = 0;
         for letter in loom_strings::characters(&whole) {
-            reached += letter.encode_utf16().count();
-            if start + reached > offset {
+            if reached >= offset {
                 break;
             }
+            reached += letter.encode_utf16().count();
             count += 1;
         }
-        Some(self.characters[line - 1] + count)
+        (reached == offset).then(|| self.characters[line - 1] + count)
     }
 
     pub fn reset(&mut self, text: &str) {

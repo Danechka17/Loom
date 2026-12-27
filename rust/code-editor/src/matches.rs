@@ -9,8 +9,33 @@ pub struct CodeMatches {
     ranges: Vec<NsRange>,
 }
 
-fn fold(units: &[u16]) -> Vec<char> {
-    char::decode_utf16(units.iter().copied()).map(|letter| letter.unwrap_or('\u{FFFD}')).flat_map(char::to_lowercase).collect()
+/// The few letters whose case folding is not their lower case.
+fn fold(letter: char) -> std::vec::IntoIter<char> {
+    let folded: &'static str = match letter {
+        'ß' => "ss",
+        'ς' => "σ",
+        'ſ' => "s",
+        'ŉ' => "\u{2bc}n",
+        '\u{fb00}' => "ff",
+        '\u{fb01}' => "fi",
+        '\u{fb02}' => "fl",
+        '\u{fb03}' => "ffi",
+        '\u{fb04}' => "ffl",
+        '\u{fb05}' | '\u{fb06}' => "st",
+        _ => "",
+    };
+    let letters: Vec<char> = if folded.is_empty() { vec![letter] } else { folded.chars().collect() };
+    letters.into_iter()
+}
+
+/// A composed character sequence without case, in one canonical form, so that `é` and `e` with an accent are one.
+fn key(units: &[u16]) -> String {
+    let folded: String = char::decode_utf16(units.iter().copied())
+        .map(|letter| letter.unwrap_or('\u{FFFD}'))
+        .flat_map(char::to_lowercase)
+        .flat_map(fold)
+        .collect();
+    loom_strings::canonical(&folded).into_owned()
 }
 
 impl CodeMatches {
@@ -52,11 +77,13 @@ impl CodeMatches {
     }
 
     fn find(query: &str, text: &[u16], from: usize, to: usize) -> Vec<NsRange> {
-        let wanted = fold(&units(query));
+        let query_units = units(query);
+        let wanted = key(&query_units);
+        let inside = query_units.first().is_some_and(|&first| composed(&[97, first], 1).start == 0);
         let mut found = Vec::new();
         let mut start = from;
         while !wanted.is_empty() && found.len() < Self::LIMIT {
-            let Some(range) = search(text, &wanted, start, to) else { break };
+            let Some(range) = search(text, &wanted, inside, start, to) else { break };
             found.push(range);
             start = range.max();
         }
@@ -64,36 +91,36 @@ impl CodeMatches {
     }
 }
 
-/// The first place at or after `from` where the text, folded to lower case, holds `wanted` and ends inside `to`.
-fn search(text: &[u16], wanted: &[char], from: usize, to: usize) -> Option<NsRange> {
-    let mut at = from;
-    while at < to {
-        let end = composed(&text[..to], at).end;
-        let _ = end;
-        if (at == 0 || composed(&text[..to], at - 1).end <= at)
-            && let Some(stop) = matches_at(text, wanted, at, to)
-        {
-            return Some(NsRange::new(at, stop - at));
+/// The first place at or after `from` where the composed character sequences of the text hold `wanted`. A search that
+/// begins with a mark may begin inside a character, after its base letter.
+fn search(text: &[u16], wanted: &str, inside: bool, from: usize, to: usize) -> Option<NsRange> {
+    (from..to).find_map(|at| {
+        let range = composed(&text[..to], at);
+        if range.start < at && !inside && at > from {
+            return None;
         }
-        at += 1;
-    }
-    None
+        matches_at(text, wanted, at, to).map(|stop| NsRange::new(at, stop - at))
+    })
 }
 
-fn matches_at(text: &[u16], wanted: &[char], at: usize, to: usize) -> Option<usize> {
+fn matches_at(text: &[u16], wanted: &str, at: usize, to: usize) -> Option<usize> {
     let mut index = at;
-    let mut done = 0;
-    while done < wanted.len() {
-        if index >= to {
+    let mut seen = String::new();
+    while index < to {
+        let end = composed(&text[..to], index).end.max(index + 1).min(to);
+        if let Some(joiner) = text[index..end].iter().position(|&unit| unit == 0x200D).filter(|&place| place > 0) {
+            if format!("{seen}{}", key(&text[index..index + joiner])) == wanted {
+                return Some(index + joiner);
+            }
+        }
+        seen.push_str(&key(&text[index..end]));
+        if seen == wanted {
+            return Some(end);
+        }
+        if !wanted.starts_with(&seen) {
             return None;
         }
-        let range = composed(&text[..to], index);
-        let piece = fold(&text[index..range.end.min(to)]);
-        if piece.len() > wanted.len() - done || piece != wanted[done..done + piece.len()] {
-            return None;
-        }
-        done += piece.len();
-        index = range.end.min(to);
+        index = end;
     }
-    Some(index)
+    None
 }
