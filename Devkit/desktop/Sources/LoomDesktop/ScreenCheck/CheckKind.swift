@@ -17,10 +17,11 @@ extension CheckKind {
 }
 
 enum CheckKinds {
-    static let all: [any CheckKind.Type] = [RowsJump.self, PictureFlashes.self, NeedlessDrawing.self]
+    static let all: [any CheckKind.Type] = [MissedFrames.self, RowsJump.self, PictureFlashes.self, NeedlessDrawing.self]
 }
 
 struct CheckWork {
+    var steps = 0
     var evaluations = 0
     var layouts = 0
     var shapings = 0

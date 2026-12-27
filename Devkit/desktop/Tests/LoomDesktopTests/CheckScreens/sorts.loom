@@ -1,0 +1,11 @@
+state y = 0
+state items = map(range(5000), i => (i * 7919) % 10007)
+state rows = map(range(40), i => ["id": i + 1, "name": "Row \(i + 1)"])
+
+ScrollView(offset: $y) {
+    List(spacing: 8) {
+        for r in rows key r.id {
+            Text(r.name + ": " + str(sort(items)[0] + y)).padding(8)
+        }
+    }
+}

@@ -141,6 +141,8 @@ public final class LoomEvaluationProbe {
 
     var calls: [Int] = []
     var evaluations: [Int] = []
+    var steps: [Int] = []
+    var loose: [Int] = []
     var selfNanos: [UInt64] = []
     var totalNanos: [UInt64] = []
     var active: [Int32] = []
@@ -158,6 +160,8 @@ public final class LoomEvaluationProbe {
         let extra = count - calls.count
         calls += repeatElement(0, count: extra)
         evaluations += repeatElement(0, count: extra)
+        steps += repeatElement(0, count: extra)
+        loose += repeatElement(0, count: extra)
         selfNanos += repeatElement(0, count: extra)
         totalNanos += repeatElement(0, count: extra)
         active += repeatElement(0, count: extra)
@@ -198,6 +202,13 @@ public final class LoomEvaluationProbe {
         enter(expr, base: -1, count: 0)
     }
 
+    func spend(_ expr: Int32, _ count: Int) {
+        let i = Int(expr)
+        guard i >= 0 && i < steps.count else { return }
+        steps[i] += count
+        loose[i] += 1
+    }
+
     func endEvaluation() -> PendingFault? {
         leave()
         guard frames.isEmpty, let found = pending else { return nil }
@@ -228,6 +239,8 @@ public final class LoomEvaluationProbe {
         for i in calls.indices {
             calls[i] = 0
             evaluations[i] = 0
+            steps[i] = 0
+            loose[i] = 0
             selfNanos[i] = 0
             totalNanos[i] = 0
         }
@@ -270,7 +283,18 @@ public final class LoomProfiler {
         }
     }
 
+    public struct Spent {
+        public var node: Int32?
+        public var site: LoomSourceSite?
+        public var evaluations: Int
+        public var steps: Int
+    }
+
     let probe = LoomEvaluationProbe()
+    var node: Int32 = -1
+    public var counts = true
+    private var charged: [Int32: (evaluations: Int, steps: Int)] = [:]
+    private var owned: (nodes: Int, owners: [Int32: Owner])?
     public private(set) var faults: [LoomRuntimeFault] = []
     public var onFault: ((LoomRuntimeFault) -> Void)?
     public static let faultLimit = 64
@@ -279,8 +303,30 @@ public final class LoomProfiler {
 
     public var evaluations: Int { probe.evaluationCount }
 
+    func charge(_ expr: Int32, _ steps: Int) {
+        guard counts else { return }
+        if node >= 0 {
+            charged[node, default: (0, 0)].evaluations += 1
+            charged[node, default: (0, 0)].steps += steps
+        } else {
+            probe.spend(expr, steps)
+        }
+    }
+
     public func reset() {
+        charged.removeAll(keepingCapacity: true)
         probe.clearCounters()
+    }
+
+    public func spent(_ document: Document) -> [Spent] {
+        if owned?.nodes != document.nodes.count { owned = (document.nodes.count, Self.owners(document)) }
+        let owners = owned?.owners ?? [:]
+        var found = charged.map { Spent(node: $0.key, site: nil, evaluations: $0.value.evaluations, steps: $0.value.steps) }
+        for i in probe.loose.indices where probe.loose[i] > 0 {
+            let e = Int32(i)
+            found.append(Spent(node: owners[e]?.node, site: document.symbols?.exprs[e]?.site, evaluations: probe.loose[i], steps: probe.steps[i]))
+        }
+        return found
     }
 
     func record(_ fault: LoomRuntimeFault) {

@@ -6,12 +6,15 @@ final class NeedlessDrawing: CheckKind {
     static let name = "needless-drawing"
     static let limit = 15
 
-    private let watch = DrawingWatch()
+    private var watch = DrawingWatch()
     private var stamps: [ObjectIdentifier: UInt32] = [:]
     private var runs: [ObjectIdentifier: Int] = [:]
     private var picture: [SIMD4<UInt8>] = []
 
-    func start(_ screen: Screen) { screen.painter.watch = watch }
+    func start(_ screen: Screen) {
+        watch = screen.painter.watch ?? watch
+        screen.painter.watch = watch
+    }
 
     func see(_ frame: CheckFrame) -> [CheckFinding] {
         let before = stamps, isStill = frame.changed.scrolled.isEmpty && !frame.changed.resized && !frame.changed.rows

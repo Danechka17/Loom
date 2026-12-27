@@ -144,6 +144,63 @@ VStack {
 
 A value that runs faster than what it shows has the same effect. With `state seconds` counting up 60 times a second, `.frame(width: 120 + seconds / 100000)` draws in every tick and `.frame(width: 120 + floor(seconds))` once a second.
 
+## missed-frames
+
+A frame has about 16.7 ms. `missed-frames` plays the steps and counts the work of every frame, then reports a frame that needs more than 30 ms, with the view that holds the largest part of it. It counts and does not time, so a run gives the same answer twice and on every machine.
+
+Each frame, the work is counted per line of the document:
+
+| What | Counted by | Weight |
+|---|---|---|
+| expression steps, and evaluations | the profiler of `--profile`, charged to the view whose property, `let`, `for` or `if` is evaluated | 0.3 µs a step, 0.4 µs an evaluation |
+| layouts | one measure of a view by the layout engine | 3.5 µs |
+| texts measured | one measure of a text | 0.3 µs |
+| views painted | one view visited by the painter | 7 µs |
+
+The weights are least squares over the 434,112 frames of the 456 screens of the app that have a mock, in a Release build on Linux without a window, rounded, and give microseconds. The budget is 30 ms, a little under two frames. Of the 237 frames above it outside the first three frames of an `open`, 236 measured more than 16.7 ms (the lowest 16.1 ms). What it doesn't see is what a count can't: of the 534 frames that took more than 16.7 ms it finds 236, and of the 350 above 33 ms, 215. The work of the host for a shader, a picture or a video isn't counted, so a screen with a shader (`wallet.chatCard`) can miss frames that it doesn't report.
+
+The profiler is attached for the run, so the results that the runtime keeps for costly calls in an ordinary run aren't used: every call counts.
+
+One finding is kept for each line: the frame with the largest cost. The line is that of the view, and `element` is its path.
+
+Wrong, every row sorts 5,000 numbers each time the list scrolls, because `y` is the scroll offset:
+
+```loom
+state y = 0
+state items = map(range(5000), i => (i * 7919) % 10007)
+state rows = map(range(40), i => ["id": i + 1, "name": "Row \(i + 1)"])
+
+ScrollView(offset: $y) {
+    List(spacing: 8) {
+        for r in rows key r.id {
+            Text(r.name + ": " + str(sort(items)[0] + y)).padding(8)
+        }
+    }
+}
+```
+
+```
+sorts.loom:8: missed-frames: one frame needs about 51 ms of work, more than the 30 ms allowed; 100% of it is in this view (166788 expression steps, 41 layouts, 41 texts measured, 40 views painted): compute it once from the data, not again in every frame (scroll/list/text[0], data mock, step scroll, frame 116)
+```
+
+Right, the sort is a `let` that depends on the data only, and the offset is read next to it:
+
+```loom
+VStack {
+    let lowest = sort(items)[0]
+    ScrollView(offset: $y) {
+        List(spacing: 8) {
+            for r in rows key r.id {
+                Text(r.name + ": " + str(lowest + y)).padding(8)
+            }
+        }
+    }
+}
+```
+
+The same finding comes for a screen that builds every row of a long list at once, outside a `List`, in the first frame (views painted and laid out), and for a view whose size changes in every row when the window is resized (layouts). `values` has `cost`, `budget`, `share` in percent, and the counts of the view: `steps`, `evaluations`, `layouts`, `texts`, `painted`.
+
+
 ## The report
 
 Each finding is one line of text, `file:line: kind: message (element, data, step, frame)`. One finding is kept for each kind and line of the document: the first, in the order of the data and the steps. `--json` writes the runs and the findings:

@@ -30,8 +30,24 @@ enum MeasureWidthRange: UInt8 {
     var isIdeal: Bool { self == .idealRow || self == .idealBox }
 }
 
+public final class LayoutWatch {
+    public private(set) var measures: [Int32: Int] = [:]
+    public private(set) var texts: [Int32: Int] = [:]
+
+    public init() {}
+
+    func measured(_ e: Element) { measures[e.node, default: 0] += 1 }
+    func shaped(_ e: Element) { texts[e.node, default: 0] += 1 }
+
+    public func take() -> (measures: [Int32: Int], texts: [Int32: Int]) {
+        defer { (measures, texts) = ([:], [:]) }
+        return (measures, texts)
+    }
+}
+
 public final class LayoutEngine {
     public let measurer: TextMeasurer
+    public var watch: LayoutWatch?
     private var storedMeasureCount = 0
     package private(set) var alternativeSwitchCount = 0
     public private(set) var measureCount: Int {
@@ -414,6 +430,7 @@ public final class LayoutEngine {
             }
         }
         measureCount += 1
+        watch?.measured(e)
         var range = MeasureWidthRange.exact
         let r: CGSize
         if let box = e.storedStyle.layoutBox {
@@ -452,6 +469,7 @@ public final class LayoutEngine {
     @inline(__always)
     private func measureText(_ e: Element, _ maxWidth: CGFloat, checkFloor: Bool = true) -> CGSize {
         e.textMeasureWidth = -.infinity
+        watch?.shaped(e)
         let r = measurer.measureText(e, maxWidth: maxWidth)
         let unchanged = e.textMeasureWidth == -.infinity
         let memo: MeasureMemo?

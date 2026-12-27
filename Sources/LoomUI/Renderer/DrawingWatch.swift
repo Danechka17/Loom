@@ -6,6 +6,7 @@ public final class DrawingWatch {
     private var asked: [ObjectIdentifier: Double] = [:]
     private var drawn: [ObjectIdentifier] = []
     private var time: Double?
+    public private(set) var painted: [Int32: Int] = [:]
 
     #if LOOM_CAPTURE
     public private(set) var samples: [String: [Double]] = [:]
@@ -28,13 +29,17 @@ public final class DrawingWatch {
         #if LOOM_CAPTURE
         samples.removeAll(keepingCapacity: true)
         #endif
+        painted.removeAll(keepingCapacity: true)
         due = Set(asked.filter { $0.value <= time + 0.002 }.keys)
         self.time = time
         asked.removeAll(keepingCapacity: true)
     }
 
     func end() { time = nil }
-    func enter(_ element: Element) { drawn.append(ObjectIdentifier(element)) }
+    func enter(_ element: Element) {
+        drawn.append(ObjectIdentifier(element))
+        painted[element.node, default: 0] += 1
+    }
     func leave() { drawn.removeLast() }
 
     func ask(in seconds: Double) {

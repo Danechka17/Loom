@@ -321,6 +321,9 @@ enum ScreenCheck {
         private func rowsChanged() -> Bool {
             guard screen.runtime.changeCount != changes else { return false }
             changes = screen.runtime.changeCount
+            let counted = screen.runtime.profiler?.counts ?? true
+            screen.runtime.profiler?.counts = false
+            defer { screen.runtime.profiler?.counts = counted }
             var changed = false
             func visit(_ e: Element) {
                 if e.kind == .forEach {

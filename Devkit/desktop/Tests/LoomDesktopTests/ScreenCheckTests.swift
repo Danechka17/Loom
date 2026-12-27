@@ -57,6 +57,16 @@ final class ScreenCheckTests: XCTestCase {
         XCTAssertEqual(try text("lively"), "")
     }
 
+    func testAFrameWithMoreWorkThanItHasIsReportedWithItsView() throws {
+        let report = try ScreenCheck.run(file("sorts"), options: Options([file("sorts").path, "--check", "--data", "mock", "--find", "missed-frames"]))
+        XCTAssertEqual(report.findings.map(\.line), [8])
+        XCTAssertEqual(report.findings.map(\.kind), ["missed-frames"])
+        XCTAssertEqual(report.findings.map(\.step), ["scroll"])
+        XCTAssertGreaterThan(report.findings[0].values["cost"] ?? 0, MissedFrames.budget)
+        XCTAssertGreaterThan(report.findings[0].values["share"] ?? 0, 50)
+        XCTAssertTrue(try ScreenCheck.run(file("sorts-fixed"), options: Options([file("sorts-fixed").path, "--check", "--find", "missed-frames"])).findings.isEmpty)
+    }
+
     func testALoopThatBuildsEveryRowIsGivenFewerRowsBeforeItOpens() throws {
         let file = file("nested")
         let report = try ScreenCheck.run(file, options: Options([file.path, "--check", "--data", "many"]))

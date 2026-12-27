@@ -5477,6 +5477,9 @@ public final class LoomRuntime {
     }
 
     private func buildChildren(_ e: Element, node: Node) {
+        let outerNode = profiler?.node ?? -1
+        profiler?.node = e.node
+        defer { profiler?.node = outerNode }
         switch node.kind {
         case .conditional:
             let cond = structuralValue(e, node, .condition).isTruthy
@@ -6154,6 +6157,9 @@ public final class LoomRuntime {
     }
 
     private func evaluateProps(_ e: Element, node: Node, changed: SlotSet?, localsChanged: Bool = false) {
+        let outerNode = profiler?.node ?? -1
+        profiler?.node = e.node
+        defer { profiler?.node = outerNode }
         #if DEBUG || LOOM_DIAGNOSTICS
         let before = stats.evaluations
         defer {
@@ -6294,6 +6300,9 @@ public final class LoomRuntime {
 
     @discardableResult
     private func evaluateBind(_ e: Element, node: Node, outer: LocalScope?, changed: SlotSet?, localsChanged: Bool) -> Bool {
+        let outerNode = profiler?.node ?? -1
+        profiler?.node = e.node
+        defer { profiler?.node = outerNode }
         #if DEBUG || LOOM_DIAGNOSTICS
         let before = stats.evaluations
         defer {
@@ -8819,6 +8828,7 @@ extension LoomRuntime {
         probe.beginEvaluation(e)
         let value = VM.eval(exprs[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: exprs, work: &spent,
                             allowance: trust < .app ? VM.stepLimit : LoomRuntimeLimits.appExpressionSteps, stack: &stack)
+        profiler.charge(e, spent)
         let pending = probe.endEvaluation()
         stack.probe = nil
         swap(&stack, &vmStack)
