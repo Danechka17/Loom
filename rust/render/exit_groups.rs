@@ -1217,11 +1217,23 @@ impl Groups {
         alpha: Option<f64>,
         belongs: impl Fn(&drawing::ExitSample) -> bool,
     ) -> Result<(), Error> {
+        self.draw_inside(scene, batch, before, alpha, None, &belongs)
+    }
+
+    fn draw_inside(
+        &self,
+        scene: &drawing::Scene,
+        batch: &mut Batch<'_>,
+        before: Option<usize>,
+        alpha: Option<f64>,
+        inside: Option<u64>,
+        belongs: &dyn Fn(&drawing::ExitSample) -> bool,
+    ) -> Result<(), Error> {
         for sample in scene
             .exits
             .samples
             .iter()
-            .filter(|s| s.before == before && belongs(s))
+            .filter(|s| s.before == before && s.inside == inside && belongs(s))
         {
             let posed = |source: &Source| source.entered.map_or(sample.pose, |drawn| sample.pose.since(drawn));
             let space = batch.exit_space;
@@ -1346,9 +1358,10 @@ impl Groups {
                     ref shape => direct && shifts(shape),
                 });
                 let transformed = reaches_corner || (transformed && !scales);
+                let nested = scene.exits.samples.iter().any(|inner| inner.inside == Some(sample.id));
                 let (items, opacity) = match items.split_last() {
                     Some((Item { shape: Shape::Quad(_, _, super::super::Fill::FadeSheet { color, children }, ..), .. }, body))
-                        if *children as usize == body.len() && scales && size == 1. && !transformed
+                        if *children as usize == body.len() && !nested && scales && size == 1. && !transformed
                             && boost == 1. && is_plain && !blur && !frosted && source.fades.is_empty()
                             && source.matched.is_empty() && source.arrivals.is_empty() && source.joined.is_empty()
                             && source.sweeps.is_empty() =>
@@ -1374,7 +1387,7 @@ impl Groups {
                 }).collect();
                 let cuts_anew = scales && is_plain && batch.depth != 0;
                 let (scale, by) = if scales { (size, [x, y]) } else { (1., [0.; 2]) };
-                let mut part = |span: Range<usize>, opacity: f64, swept: Option<&Sweep>| {
+                let mut part = |batch: &mut Batch<'_>, span: Range<usize>, opacity: f64, swept: Option<&Sweep>| {
                     let (items, record) = swept.map_or((items, record), |sweep| (&sweep.record.items[..], &sweep.record));
                     let has_edge = batch.has_edge || swept.is_some();
                     let repositions = scales || geometry.is_some();
@@ -1614,7 +1627,7 @@ impl Groups {
                     Ok(())
                 };
                 let start = stage(|s| s.frame.items.len());
-                let mut replay = |opacity: f64| {
+                let mut replay = |batch: &mut Batch<'_>, opacity: f64| {
                     for lens in &source.joined {
                         if let Some(bytes) = lens.program_at(opacity, scale, |_| by) {
                             crate::desktop::glass::loom_glass(bytes.as_slice().into());
@@ -1623,17 +1636,26 @@ impl Groups {
                     let mut at = 0;
                     for (place, sweep) in &source.sweeps {
                         let [start, end] = [place.start, place.end].map(|index| index - source.items.start);
-                        part(at..start, opacity, None)?;
+                        part(batch, at..start, opacity, None)?;
                         for (strip, share) in sweep.strips(sweep.band(sample.time), scale, by) {
                             let [x, y, w, h] = super::placement(strip);
                             super::super::loom_clip_push(x, y, w, h);
-                            let drawn = part(start..end, opacity * share, Some(sweep));
+                            let drawn = part(batch, start..end, opacity * share, Some(sweep));
                             super::super::loom_clip_pop();
                             drawn?;
                         }
                         at = end;
                     }
-                    part(at..items.len() + 1, opacity, None)?;
+                    let last = items.len();
+                    if at < last && nested {
+                        let closes = matches!(items.last(), Some(Item { shape: Shape::Group(crate::desktop::group::Group::Over(_) | crate::desktop::group::Group::Mix(..), _) | Shape::Quad(_, _, super::super::Fill::FadeSheet { .. }, ..), .. }));
+                        let cut = if closes { last - 1 } else { last };
+                        part(batch, at..cut, opacity, None)?;
+                        self.draw_inside(scene, batch, None, None, Some(sample.id), &|_| true)?;
+                        part(batch, cut..last + 1, opacity, None)?;
+                    } else {
+                        part(batch, at..last + 1, opacity, None)?;
+                    }
                     if scales && !masks.is_empty() {
                         stage(|s| {
                             if let Some(&clip) = s.clips.last() {
@@ -1653,7 +1675,7 @@ impl Groups {
                     _ => None,
                 };
                 if mix.is_some() && matches!(items.last().map(|item| &item.shape), Some(Shape::Group(Group::Mix(..), _))) {
-                    replay(1.)?;
+                    replay(batch, 1.)?;
                     stage(|s| {
                         if let Some(item) = s.frame.items[start..].last_mut() && matches!(item.shape, Shape::Group(Group::Mix(..), _)) {
                             close_faded(&mut item.shape, opacity);
@@ -1661,10 +1683,10 @@ impl Groups {
                     });
                 } else if fading && (single_blur || super::layer::loom_fade_begin()) {
                     if !single_blur {
-                        replay(1.)?;
+                        replay(batch, 1.)?;
                     }
                     if single_blur || !end_fade(start, mix, opacity as f32) {
-                        replay(opacity)?;
+                        replay(batch, opacity)?;
                         #[cfg(feature = "capture")]
                         if let Some(frame) = batch.runtime {
                             for (owner, media) in frame.resources.grouped_media() {
@@ -1678,7 +1700,7 @@ impl Groups {
                     if transformed && !soft::loom_turn_begin() {
                         return Err(Error::Effect);
                     }
-                    replay(if transformed { boost } else { boost * opacity })?;
+                    replay(batch, if transformed { boost } else { boost * opacity })?;
                 }
                 if transformed {
                     if batch.depth != 0 {
@@ -2684,6 +2706,7 @@ mod tests {
             id: 42,
             scope: None,
             host: None,
+            inside: None,
             before: None,
             frame,
             anchor: [0.5; 2],
@@ -2759,6 +2782,7 @@ mod tests {
             id: 42,
             scope: Some(0),
             host: None,
+            inside: None,
             before: None,
             frame,
             anchor: [0.5; 2],
@@ -2909,6 +2933,7 @@ mod tests {
             id: 42,
             scope: None,
             host: None,
+            inside: None,
             before: None,
             frame,
             anchor: [0.5; 2],
@@ -2979,6 +3004,7 @@ mod tests {
             id: 1,
             scope: Some(0),
             host: None,
+            inside: None,
             before: None,
             frame: position.bounds(frame),
             anchor: [0.5; 2],
@@ -3131,6 +3157,7 @@ mod tests {
             id: 42,
             scope: Some(0),
             host: None,
+            inside: None,
             before: None,
             frame: pic_frame,
             anchor: [0.5; 2],
