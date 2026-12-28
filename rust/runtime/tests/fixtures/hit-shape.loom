@@ -1,0 +1,28 @@
+state log = ""
+state round = true
+
+ZStack(alignment: .topLeading) {
+    VStack(spacing: 0, alignment: .leading) {
+        HStack(spacing: 0) {
+            Rect().fill("#808080").frame(width: 60, height: 60).id("circle").hitShape("circle")
+                .hoverColor("#ff0000").pressColor("#00ff00")
+                .onTap { log = log + " circle(\(x),\(y))" }
+            Rect().fill("#808080").frame(width: 60, height: 60).id("plain").hoverColor("#ff0000").pressColor("#00ff00")
+                .onTap { log = log + " plain(\(x),\(y))" }
+            Rect().fill("#808080").frame(width: 60, height: 60).id("flag").hitShape(round ? "circle" : "rect")
+                .hoverColor("#ff0000").pressColor("#00ff00")
+                .onTap { log = log + " flag(\(x),\(y))" }
+            Rect().fill("#808080").frame(width: 80, height: 40).id("wide").hitShape("circle")
+                .hoverColor("#ff0000").pressColor("#00ff00")
+                .onTap { log = log + " wide(\(x),\(y))" }
+        }
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#c0c0c0").frame(width: 60, height: 60).id("below").hoverColor("#ff0000").pressColor("#00ff00")
+                .onTap { log = log + " below(\(x),\(y))" }
+            Rect().fill("#808080").frame(width: 60, height: 60).id("above").hitShape("circle")
+                .hoverColor("#ff0000").pressColor("#00ff00")
+                .onTap { log = log + " above(\(x),\(y))" }
+        }
+        Text(log).id("log")
+    }
+}.fillWidth().fillHeight()
