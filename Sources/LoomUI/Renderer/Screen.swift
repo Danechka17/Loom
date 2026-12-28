@@ -190,7 +190,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private var holdsRustSwipe: Bool { drawsRustPage && hostedPage?.holdsSwipes == false && (!painter.swipes.isEmpty || painter.swipes.tracks) }
 
-    func turnRustPage(_ p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int = 0, momentum: Int = 0) -> Bool? {
+    func turnRustPage(_ p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int = 0, momentum: Int = 0, velocity: CGPoint = .zero) -> Bool? {
         guard drawsRustPage, usesRustWheel, let page = rustPagePlace, hostedPage?.settle() != false else { return nil }
         if momentum == 0, turnsSwiftPage(dx: dx, dy: dy) {
             wakeHostedPage()
@@ -198,8 +198,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         let begins = phase == 0 && momentum == 0
         if begins, refusesWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) == true { return true }
+        if momentum != 0, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
         let before = hostedPage?.scrolls
-        let answer = wheelRustPage(page.handle, page.size, scale: page.scale, at: p, dx: dx, dy: dy, precise: precise, phase: phase, momentum: momentum)
+        let answer = wheelRustPage(page.handle, page.size, scale: page.scale, at: p, dx: dx, dy: dy, precise: precise, phase: phase, momentum: momentum, velocity: velocity)
         if begins { glideOwner = .page }
         (rustWheelMoves, rustWheelPoint, rustRollPoint) = (true, begins && precise ? p : nil, precise ? nil : p)
         if hostedPage?.usesSwipes == true {
@@ -222,9 +223,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if rustWheelMoves, let page = rustPagePlace { _ = inputRustPage(page.handle, page.size, scale: page.scale, at: .zero, events: [[.int(9), .bool(false)]]) }
     }
 
-    func endRustWheel(_ phase: Int) {
-        if let p = rustWheelPoint { _ = turnRustPage(p, dx: 0, dy: 0, precise: true, phase: phase) }
+    @discardableResult
+    func endRustWheel(_ phase: Int, velocity: CGPoint = .zero) -> Bool {
+        var springs = false
+        if let p = rustWheelPoint {
+            _ = turnRustPage(p, dx: 0, dy: 0, precise: true, phase: phase, velocity: velocity)
+            springs = hostedPage?.isPulled == true
+        }
         (rustWheelPoint, rustTurnedAt) = (nil, -.infinity)
+        return springs
     }
 
     private func dropRustSwipe() {
@@ -244,7 +251,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func hostedMove(_ p: CGPoint, held: Bool, modifiers: UInt32) -> Bool { false }
     private func hoverAfterRustChange() {}
     func stopRustWheel() {}
-    func endRustWheel(_ phase: Int) {}
+    @discardableResult func endRustWheel(_ phase: Int, velocity: CGPoint = .zero) -> Bool { false }
     #endif
     public let origin: AnyObject?
     #if !LOOM_ANDROID_DEMO
@@ -1452,7 +1459,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         endScrollGesture(.ended)
         painter.swipes.endWheel()
         let edged = releaseEdge(velocity: velocity)
-        guard painter.swipes.tracks else { return liftScroll() || edged }
+        guard painter.swipes.tracks else { return liftScroll(velocity: velocity) || edged }
         titleWheel = TitleWheel()
         takeSwipedRow()
         painter.swipes.lift()

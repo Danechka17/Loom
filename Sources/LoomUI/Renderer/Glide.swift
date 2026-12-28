@@ -93,10 +93,9 @@ extension Screen {
         for child in nested.values { child.cancelScroll() }
     }
 
-    func liftScroll() -> Bool {
-        endRustWheel(8)
+    func liftScroll(velocity: CGPoint = .zero) -> Bool {
+        var lifted = endRustWheel(8, velocity: velocity)
         let pending = titleWheel.finish()
-        var lifted = false
         for child in nested.values where child.lift() { lifted = true }
         if let pending {
             scroll(pending.point, dx: pending.dx, dy: pending.dy, precise: true, isHeldBack: true)
@@ -247,6 +246,7 @@ extension Screen {
             hoverAfterScroll(p)
             return step.moves
         }
+        if owner.kind == .action, drawsRustPage { wakeHostedPage() }
         guard let e = owner.element, fieldIsVisible(e) else { return false }
         if owner.kind == .action {
             guard deliverScroll(to: e, at: p, dx: CGFloat(dx), dy: CGFloat(dy), timestamp: clock.now, precise: true, momentum: owner.last == nil ? "began" : "changed", modifiers: Self.pointerModifiers(scrollModifiers)) else { return false }
