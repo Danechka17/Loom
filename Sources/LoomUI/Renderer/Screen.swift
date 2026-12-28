@@ -25,6 +25,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var hostedPage: RustHostedPage?
     var hostedRefusal: (runtime: ObjectIdentifier, reason: String)?
     private var swiftPointerNeed: (runtime: ObjectIdentifier, needs: Bool)?
+    private var hoverChecked = -1
     public private(set) var drawsRustPage = false
     static weak var placingRustPage, rustTypingScreen: Screen?
     static var rustResourceOwner: Screen? {
@@ -121,6 +122,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard drawsRustPage, hostedPage != nil, !hearsSwiftPointer else { return false }
         pointer = p
         return true
+    }
+
+    private func hoverAfterRustChange() {
+        guard drawsRustPage, hearsSwiftPointer, hoverHandler.element != nil, hoveredChild == nil, let p = pointer, hoverChecked != runtime.changeCount else { return }
+        hoverChecked = runtime.changeCount
+        wakeHostedPage()
+        hoverAfterScroll(p)
     }
 
     private func lookAfterRustScroll(_ p: CGPoint) {
@@ -222,6 +230,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func dropRustSwipe() {}
     func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) {}
     private func hostedMove(_ p: CGPoint, held: Bool, modifiers: UInt32) -> Bool { false }
+    private func hoverAfterRustChange() {}
     func stopRustWheel() {}
     func endRustWheel(_ phase: Int) {}
     #endif
@@ -685,7 +694,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if !keepsTimers { advanceTimers(to: time) }
         type.spoilers.time = time
         #if os(Linux) || os(Windows)
-        if drawRustPage(size, scale: scale, time: time, canvas: canvas) { return finishRustPage(at: time) }
+        if drawRustPage(size, scale: scale, time: time, canvas: canvas) {
+            hoverAfterRustChange()
+            return finishRustPage(at: time)
+        }
         #endif
         painter.embed = embedded == nil && inLayers.isEmpty ? nil : { [weak self, weak rootScreen] name, element, canvas, rect, radii, visible in
             guard let self else { return false }
