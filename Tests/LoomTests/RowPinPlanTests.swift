@@ -25,36 +25,18 @@ final class RowPinPlanTests: XCTestCase {
         return LoomRowPinScrollView(scroll: scroll, rows: list)
     }
 
-    func testPlacementAlongAPathKeepsBothHostFormulas() throws {
+    private func place(_ plan: LoomRowPinPlan, _ item: LoomRowPinPlan.Item, _ offset: CGFloat, scale: CGFloat, glide: [CGFloat] = []) -> LoomRowPinPlan.Placement {
+        plan.placement(item, at: offset, scale: scale, heldAlong: [offset] + glide.map { offset + $0 }, awayAt: offset)
+    }
+
+    func testPlacementAlongAPathHoldsAwayAtItsEnd() throws {
         let pin = try spec(["from": .int(1), "to": .int(2), "line": .double(0.3)])
         let plan = LoomRowPinPlan([(pin, 10)], rows: rows([20.3, 20, 100, 45, 45]), viewport: 80)
         let item = try XCTUnwrap(plan.items[0])
-        let glides: [[CGFloat]] = [[], [0], [0, 30], [12, -8, 0], [400]]
-        for offset in [CGFloat(-20), 0, 8, 30.3, 70, 150] {
-            let base = plan.placement(item, at: offset, scale: 2, glide: [])
-            for glide in glides {
-                let old = plan.placement(item, at: offset, scale: 2, glide: glide)
-                let along = plan.placement(item, at: offset, scale: 2, heldAlong: [offset] + glide.map { offset + $0 }, awayAt: offset)
-                XCTAssertEqual(along.top, old.top)
-                XCTAssertEqual(along.shift, old.shift)
-                XCTAssertEqual(along.leader, old.leader)
-                XCTAssertEqual(along.heldAway, old.heldAway)
-            }
-            for way in [[], [offset], [offset, offset + 20, offset + 80]] as [[CGFloat]] {
-                let end = way.last ?? offset
-                let old = way.isEmpty ? base : plan.placement(item, at: end, scale: 2, glide: way.map { $0 - end })
-                let along = plan.placement(item, at: offset, scale: 2, heldAlong: way.isEmpty ? [offset] : way, awayAt: end)
-                XCTAssertEqual(along.top, base.top)
-                XCTAssertEqual(along.shift, base.shift)
-                XCTAssertEqual(along.leader, base.leader)
-                XCTAssertEqual(along.heldAway, old.heldAway)
-            }
-        }
         XCTAssertEqual(plan.placement(item, at: 0, scale: 2, heldAlong: [0, 70], awayAt: 0).heldAway, false)
         XCTAssertEqual(plan.placement(item, at: 0, scale: 2, heldAlong: [0, 70], awayAt: 70).heldAway, true)
         XCTAssertNil(plan.placement(item, at: 0, scale: 2, heldAlong: [0], awayAt: 0).heldAway)
-        let base = plan.placement(item, at: 0, scale: 2, glide: [])
-        XCTAssertEqual(plan.shift(base, origin: 100, own: 7, rowTop: 3), base.shift + 90)
+        XCTAssertEqual(plan.shift(place(plan, item, 0, scale: 2), origin: 100, own: 7, rowTop: 3), place(plan, item, 0, scale: 2).shift + 90)
     }
 
     func testHeldChangesAreSortedRemovedFirstAndRememberedWithoutAHandler() throws {
@@ -87,33 +69,35 @@ final class RowPinPlanTests: XCTestCase {
         let base = rows([CGFloat](repeating: 50, count: 40))
         let prepended = rows([CGFloat](repeating: 50, count: 41), keys: [-1] + Array(0 ..< 40))
         var moving = LoomRowPinScrollState()
-        XCTAssertNil(moving.moved(to: scrollView(scroll, 0, content: 2000, list: base), handler: true))
-        XCTAssertEqual(moving.moved(to: scrollView(scroll, 50, content: 2000, list: base), handler: true)?.starts, true)
-        XCTAssertEqual(moving.moved(to: scrollView(scroll, 90, content: 2000, list: base), handler: true)?.starts, false)
+        XCTAssertNil(moving.moved(to: scrollView(scroll, 0, content: 2000, list: base), handler: true, at: 0))
+        XCTAssertEqual(moving.moved(to: scrollView(scroll, 50, content: 2000, list: base), handler: true, at: 0)?.starts, true)
+        XCTAssertEqual(moving.moved(to: scrollView(scroll, 90, content: 2000, list: base), handler: true, at: 1)?.starts, false)
         XCTAssertTrue(moving.moving)
+        XCTAssertEqual(try XCTUnwrap(moving.restDelay(at: 1.05)), 0.15, accuracy: 0.0001)
+        XCTAssertNil(moving.restDelay(at: 1.2))
         XCTAssertTrue(moving.rested())
         XCTAssertFalse(moving.moving)
         XCTAssertFalse(moving.rested())
         var still = LoomRowPinScrollState()
-        XCTAssertNil(still.moved(to: scrollView(scroll, 0, content: 2000, list: base), handler: true))
-        XCTAssertNil(still.moved(to: scrollView(scroll, 0, content: 2500, list: base), handler: true))
-        XCTAssertNil(still.moved(to: scrollView(scroll, 0, content: 2500, list: prepended), handler: true))
+        XCTAssertNil(still.moved(to: scrollView(scroll, 0, content: 2000, list: base), handler: true, at: 0))
+        XCTAssertNil(still.moved(to: scrollView(scroll, 0, content: 2500, list: base), handler: true, at: 0))
+        XCTAssertNil(still.moved(to: scrollView(scroll, 0, content: 2500, list: prepended), handler: true, at: 0))
         var sameDistance = LoomRowPinScrollState()
-        XCTAssertNil(sameDistance.moved(to: scrollView(scroll, 0, content: 2000, list: base), handler: true))
-        XCTAssertNil(sameDistance.moved(to: scrollView(scroll, 50, content: 2050, list: base), handler: true))
+        XCTAssertNil(sameDistance.moved(to: scrollView(scroll, 0, content: 2000, list: base), handler: true, at: 0))
+        XCTAssertNil(sameDistance.moved(to: scrollView(scroll, 50, content: 2050, list: base), handler: true, at: 0))
         var kept = LoomRowPinScrollState()
-        XCTAssertNil(kept.moved(to: scrollView(scroll, 0, content: 2050, list: base), handler: true))
-        XCTAssertNil(kept.moved(to: scrollView(scroll, 50, content: 2050, list: prepended), handler: true))
-        XCTAssertEqual(kept.moved(to: scrollView(scroll, 80, content: 2050, list: base), handler: true)?.starts, true)
+        XCTAssertNil(kept.moved(to: scrollView(scroll, 0, content: 2050, list: base), handler: true, at: 0))
+        XCTAssertNil(kept.moved(to: scrollView(scroll, 50, content: 2050, list: prepended), handler: true, at: 0))
+        XCTAssertEqual(kept.moved(to: scrollView(scroll, 80, content: 2050, list: base), handler: true, at: 0)?.starts, true)
         var silent = LoomRowPinScrollState()
-        XCTAssertNil(silent.moved(to: scrollView(scroll, 0, content: 2000, list: base), handler: true))
-        XCTAssertNil(silent.moved(to: scrollView(scroll, 100, content: 2000, list: base), handler: false))
+        XCTAssertNil(silent.moved(to: scrollView(scroll, 0, content: 2000, list: base), handler: true, at: 0))
+        XCTAssertNil(silent.moved(to: scrollView(scroll, 100, content: 2000, list: base), handler: false, at: 0))
         XCTAssertFalse(silent.moving)
-        XCTAssertNil(silent.moved(to: scrollView(scroll, 100, content: 2000, list: base), handler: true))
-        XCTAssertEqual(silent.moved(to: scrollView(scroll, 150, content: 2000, list: base), handler: true)?.starts, true)
+        XCTAssertNil(silent.moved(to: scrollView(scroll, 100, content: 2000, list: base), handler: true, at: 0))
+        XCTAssertEqual(silent.moved(to: scrollView(scroll, 150, content: 2000, list: base), handler: true, at: 0)?.starts, true)
         silent.reset()
         XCTAssertTrue(silent.moving)
-        XCTAssertNil(silent.moved(to: scrollView(scroll, 200, content: 2000, list: base), handler: true))
+        XCTAssertNil(silent.moved(to: scrollView(scroll, 200, content: 2000, list: base), handler: true, at: 0))
     }
 
     func testCollectFindsTheRootAndPinsBelowTransparentParents() throws {
@@ -157,6 +141,8 @@ final class RowPinPlanTests: XCTestCase {
         XCTAssertNil(cache.rows(of: Element(node: 0, kind: .scroll, scope: .empty), in: session.runtime))
         let first = try XCTUnwrap(cache.rows(of: scroll, in: session.runtime))
         XCTAssertEqual(first.offsets.count, 20)
+        XCTAssertEqual(LoomRowPinState().list(scroll: scroll, in: session.runtime)?.rows.offsets, first.offsets)
+        XCTAssertNil(LoomRowPinState().list(scroll: nil, in: session.runtime))
         XCTAssertEqual(first.heights, Array(repeating: CGFloat(50), count: 20))
         XCTAssertEqual(first.index(of: .int(7)), 7)
         XCTAssertEqual(first.offsets[7], 350)
@@ -270,28 +256,176 @@ final class RowPinPlanTests: XCTestCase {
         }
         XCTAssertEqual(hops, [])
 
-        state.hold(scroll: scroll, rows: list)
+        state.hold(list: LoomRowPinList(scroll: scroll, rows: list))
         scroll.scrollOffset.y = 460
         _ = state.place(scroll: scroll, rows: list, scale: 1, heldAlong: [460], awayAt: 460, allowHop: true) { _, step in
             if step.element === topic, let hop = step.hop { hops.append(hop) }
         }
         XCTAssertEqual(hops, [])
-        let released = state.release(animated: true)
+        let released = state.release(duration: 1, canAnimate: true)
         XCTAssertTrue(released.contains { $0.element === topic && $0.values == [-32, 0] })
         XCTAssertNil(state.before)
 
-        state.hold(scroll: scroll, rows: list)
-        XCTAssertEqual(state.release(animated: false).count, 0)
+        state.hold(list: LoomRowPinList(scroll: scroll, rows: list))
+        XCTAssertEqual(state.release(duration: 1, canAnimate: false).count, 0)
+        XCTAssertNil(state.before)
+
+        state.hold(list: LoomRowPinList(scroll: scroll, rows: list))
+        XCTAssertEqual(state.release(duration: 0, canAnimate: true).count, 0)
         XCTAssertNil(state.before)
 
         topic.updateStyle { $0.rowPin = .null }
         state.collect(in: root)
         XCTAssertNil(state.placed[ObjectIdentifier(topic)])
 
-        _ = state.scrollState.moved(to: LoomRowPinScrollView(scroll: scroll, rows: list), handler: true)
+        _ = state.scrollState.moved(to: LoomRowPinScrollView(scroll: scroll, rows: list), handler: true, at: 0)
         state.resetSource()
         XCTAssertTrue(state.placed.isEmpty)
         scroll.scrollOffset.y = 500
-        XCTAssertNil(state.scrollState.moved(to: LoomRowPinScrollView(scroll: scroll, rows: list), handler: true))
+        XCTAssertNil(state.scrollState.moved(to: LoomRowPinScrollView(scroll: scroll, rows: list), handler: true, at: 0))
+    }
+
+    func testPlacementSnapsTheRestingRowAndScrollSeparatelyUntilPinned() throws {
+        let pin = try spec(["from": .int(1), "to": .int(2), "line": .double(0.3)])
+        let plan = LoomRowPinPlan([(pin, 10)], rows: rows([20.3, 20, 100]), viewport: 80)
+        let item = try XCTUnwrap(plan.items[0])
+        let resting = place(plan, item, 0.1, scale: 2)
+        XCTAssertEqual(resting.shift, 20.5)
+        XCTAssertNil(resting.heldAway)
+        let future = place(plan, item, 0.1, scale: 2, glide: [0, 30])
+        XCTAssertEqual(future.heldAway, false)
+        let pinned = place(plan, item, 30.3, scale: 2)
+        XCTAssertEqual(pinned.shift, 0.5)
+        XCTAssertEqual(pinned.heldAway, true)
+        XCTAssertNil(place(plan, item, 150, scale: 2).heldAway)
+    }
+
+    func testStackedPlacementAndReleaseFollowTheActualLeader() throws {
+        let first = try spec(["from": .int(0), "to": .int(2)])
+        let next = try spec(["from": .int(1), "to": .int(2), "level": .int(1)])
+        let plan = LoomRowPinPlan([(first, 30), (next, 24)], rows: rows([30, 24, 500]), viewport: 400)
+        let item = try XCTUnwrap(plan.items[1])
+        let placed = place(plan, item, 100, scale: 1)
+        XCTAssertEqual(placed.leader, 0)
+        XCTAssertEqual(placed.top, 130)
+        XCTAssertEqual(placed.shift, 30)
+        let rest = item.pin.placed(at: 100)
+        let leaving = try XCTUnwrap(rest.release(from: rest, previousTop: placed.shift, to: 0))
+        XCTAssertEqual(leaving.progress, [0, 1])
+        XCTAssertEqual(leaving.values, [30, 0])
+        let entering = try XCTUnwrap(rest.release(from: rest, previousTop: nil, to: 30))
+        XCTAssertEqual(entering.values, [-30, 0])
+        XCTAssertNil(rest.release(from: rest, previousTop: 0.25, to: 0))
+    }
+
+    func testUnstackedReleaseKeepsIntermediateCrossings() throws {
+        let start = LoomSpanPin(start: 20, end: 100, height: 10, line: 0)
+        let end = start.placed(at: 40)
+        let move = try XCTUnwrap(end.release(from: start, previousTop: nil, to: 0))
+        XCTAssertEqual(move.progress, [0, 0.5, 1])
+        XCTAssertEqual(move.values, [20, 0, 0])
+    }
+
+    func testASpecNeedsAFirstRowAndSpansOneRowWithoutALastOne() throws {
+        XCTAssertNil(LoomRowPinSpec(.null))
+        XCTAssertNil(LoomRowPinSpec(.record(["to": .int(3)])))
+        let one = try spec(["from": .int(2)])
+        XCTAssertEqual(one.reach, .row(.int(2)))
+        XCTAssertEqual(one.edge, .top)
+        let pin = try XCTUnwrap(one.pin(in: rows([10, 20, 30, 40], origin: 5), height: 8, viewport: 100))
+        XCTAssertEqual(pin, LoomSpanPin(start: 35, end: 65, height: 8, line: 0))
+        XCTAssertNil(try spec(["from": .int(9)]).pin(in: rows([10]), height: 8, viewport: 100))
+    }
+
+    func testASectionEndsWhereTheNextOneBeginsOrWithTheList() throws {
+        let list = rows([10, 20, 30, 40], origin: 5)
+        XCTAssertEqual(try spec(["from": .int(0), "until": .int(2)]).pin(in: list, height: 8, viewport: 100)?.end, 35)
+        XCTAssertEqual(try spec(["from": .int(2), "until": .null]).pin(in: list, height: 8, viewport: 100)?.end, 105)
+        XCTAssertNil(try spec(["from": .int(2), "until": .int(1)]).pin(in: list, height: 8, viewport: 100))
+        XCTAssertNil(try spec(["from": .int(2), "until": .int(7)]).pin(in: list, height: 8, viewport: 100))
+        XCTAssertNil(try spec(["from": .int(2), "to": .int(1)]).pin(in: list, height: 8, viewport: 100))
+    }
+
+    func testABottomPinHoldsAboveTheViewportBottomInsideItsInsets() throws {
+        let photo = try spec(["from": .int(1), "to": .int(3), "edge": .string("bottom"), "line": .double(12), "top": .double(3), "bottom": .double(7)])
+        let pin = try XCTUnwrap(photo.pin(in: rows([100, 50, 50, 50, 100]), height: 36, viewport: 200))
+        XCTAssertEqual(pin, LoomSpanPin(start: 103, end: 243, height: 36, line: 152))
+        XCTAssertEqual(pin.top(at: 0), 152)
+        XCTAssertEqual(pin.top(at: 100), 207)
+        XCTAssertEqual(pin.top(at: -100), 103)
+    }
+
+    func testALowerLevelLeadsAndIsHeldOnlyWhileItIsAwayFromItsRow() throws {
+        let list = rows([30, 24, 500])
+        let date = try spec(["from": .int(0), "to": .int(2)])
+        let topic = try spec(["from": .int(1), "to": .int(2), "level": .int(1)])
+        let photo = try spec(["from": .int(0), "to": .int(1), "edge": .string("bottom"), "line": .double(12)])
+        let plan = LoomRowPinPlan([(date, 30), (topic, 24), (photo, 36)], rows: list, viewport: 400)
+        let items = try plan.items.map { try XCTUnwrap($0) }
+        XCTAssertEqual(items[1].leaders, [0])
+        XCTAssertEqual(items.prefix(2).map { plan.isHeld($0, at: 0) }, [false, false])
+        XCTAssertEqual(plan.top(items[1], at: 0), 30)
+        XCTAssertEqual(items.prefix(2).map { plan.top($0, at: 100) - 100 }, [0, 30])
+        XCTAssertEqual(items.prefix(2).map { plan.isHeld($0, at: 100) }, [true, true])
+    }
+
+    func testAGlideFollowsTheHeldTopAtEverySample() throws {
+        let list = rows([30, 400, 30, 400, 30, 400])
+        let specs = try [0, 2, 4].map { (try spec(["from": .int($0), "to": .int($0 + 1), "line": .double(10)]), CGFloat(30)) }
+        let plan = LoomRowPinPlan(specs, rows: list, viewport: 300)
+        let times = (0 ... 20).map { Double($0) / 20 }, offsets = (0 ... 20).map { CGFloat($0) * 40 }
+        let items = plan.items.compactMap { $0 }
+        XCTAssertEqual(items.map { plan.glide($0, times: times, offsets: offsets, from: 0).times.count - times.count }, [1, 1, 0])
+        for item in items {
+            let glide = plan.glide(item, times: times, offsets: offsets, from: 0)
+            let base = plan.top(item, at: 0)
+            for (time, value) in zip(glide.times, glide.values) {
+                let offset = CGFloat(time) * 800
+                XCTAssertEqual(base + value, plan.top(item, at: offset) - offset, accuracy: 0.001)
+            }
+        }
+    }
+
+    func testTheWindowCoversTheViewportAndMovesOncePerScreenful() throws {
+        let list = rows([CGFloat](repeating: 50, count: 200))
+        XCTAssertEqual(list.rows(from: 100, to: 200), 2 ... 3)
+        XCTAssertEqual(list.rows(from: 90, to: 201), 1 ... 4)
+        XCTAssertEqual(list.rows(from: -500, to: -100), 0 ... 0)
+        XCTAssertEqual(list.rows(from: 99_000, to: 99_300), 199 ... 199)
+        XCTAssertNil(rows([]).rows(from: 0, to: 100))
+        var window = LoomRowPinWindow()
+        var moves = 0
+        for offset in stride(from: CGFloat(0), through: 6000, by: 10) {
+            if window.moved(over: list, at: offset, viewport: 300) != nil { moves += 1 }
+            let shown = try XCTUnwrap(list.rows(from: offset, to: offset + 300)), near = try XCTUnwrap(window.rows)
+            XCTAssertTrue(near.lowerBound <= shown.lowerBound && near.upperBound >= shown.upperBound)
+        }
+        XCTAssertLessThanOrEqual(moves, 28)
+        XCTAssertNotNil(window.moved(over: rows([CGFloat](repeating: 50, count: 201)), at: 6000, viewport: 300))
+    }
+
+    func testAMoveTurnsWhereTheChatPhotoTurnedAndEndsAtRest() {
+        func today(_ from: [CGFloat], _ to: [CGFloat], _ size: CGFloat, _ progress: CGFloat) -> CGFloat {
+            let span = zip(from, to).map { $1 + ($0 - $1) * (1 - progress) }
+            func bottom(_ span: [CGFloat]) -> CGFloat { min(span[1], max(span[0] + size, span[2])) }
+            return bottom(span) - bottom(to)
+        }
+        var generator = SystemRandomNumberGenerator()
+        for _ in 0 ..< 200 {
+            func span() -> [CGFloat] {
+                let top = CGFloat.random(in: -200 ... 400, using: &generator)
+                return [top, top + CGFloat.random(in: 36 ... 500, using: &generator), CGFloat.random(in: 200 ... 400, using: &generator)]
+            }
+            let from = span(), to = span(), size: CGFloat = 36
+            func pin(_ span: [CGFloat]) -> LoomSpanPin { LoomSpanPin(start: span[0], end: span[1], height: size, line: span[2] - size) }
+            let move = LoomSpanPin.move(from: pin(from), to: pin(to))
+            XCTAssertEqual(move.progress, move.progress.sorted())
+            XCTAssertEqual(move.values.last ?? .nan, 0, accuracy: 0.001)
+            for (progress, value) in zip(move.progress, move.values) { XCTAssertEqual(value, today(from, to, size, progress), accuracy: 0.001) }
+            for (left, right) in zip(zip(move.progress, move.values), zip(move.progress, move.values).dropFirst()) {
+                let middle = (left.0 + right.0) / 2
+                XCTAssertEqual((left.1 + right.1) / 2, today(from, to, size, middle), accuracy: 0.01)
+            }
+        }
     }
 }

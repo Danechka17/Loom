@@ -8,7 +8,6 @@ final class LoomRowPins: LoomViewPlugin {
     private var held = false
     private var motionSerial = 0
     private var announcing = false
-    private var movedAt: TimeInterval = 0
     private let motion = LoomRowPinMotion()
 
     init(view: LoomView) { self.view = view }
@@ -47,23 +46,21 @@ final class LoomRowPins: LoomViewPlugin {
 
     func hold() {
         held = true
-        guard state.before == nil else { return }
-        let source = view?.rowPinSource, scroll = source?.firstScroll()
-        state.hold(scroll: scroll, rows: source.flatMap { source in scroll.flatMap { state.rowCache.rows(of: $0, in: source.runtime) } })
+        state.hold(list: view?.rowPinSource.flatMap(list(of:)))
     }
 
     func release(duration: Double, animate: (Element, [CGFloat], [CGFloat]) -> Void) {
         held = false
         place()
-        let motions = state.release(animated: duration > 0 && view?.window != nil && !reducesMotion)
+        let motions = state.release(duration: duration, canAnimate: view?.window != nil && !reducesMotion)
         guard !motions.isEmpty else { return }
         for motion in motions { animate(motion.element, motion.values, motion.progress) }
         view?.pluginMovedLayers()
     }
 
     func place() {
-        guard !held, let view, let source = view.rowPinSource, let scroll = source.firstScroll(), let rows = state.rowCache.rows(of: scroll, in: source.runtime) else { return }
-        let offset = scroll.scrollOffset.y
+        guard !held, let view, let source = view.rowPinSource, let list = list(of: source) else { return }
+        let scroll = list.scroll, rows = list.rows, offset = scroll.scrollOffset.y
         if !announcing, state.updateWindow(rows: rows, at: offset, viewport: scroll.frame.height, in: view.runtime) != nil {
             announcing = true
             view.updateNow()
@@ -85,20 +82,22 @@ final class LoomRowPins: LoomViewPlugin {
 
     func scrolled() {
         place()
-        guard let view, let source = view.rowPinSource, let scroll = source.firstScroll(), let rows = state.rowCache.rows(of: scroll, in: source.runtime) else { return }
-        guard let change = state.scrollState.moved(to: LoomRowPinScrollView(scroll: scroll, rows: rows), handler: view.runtime.hasHandler("rowPinScroll")) else { return }
-        movedAt = LoomHostClock.now
+        guard let view, let source = view.rowPinSource, let list = list(of: source),
+              let change = state.scrollState.moved(to: list.view, handler: view.runtime.hasHandler("rowPinScroll"), at: LoomHostClock.now) else { return }
         if change.starts {
             tell(view, moving: true)
             settle(after: LoomRowPinScrollState.rest)
         }
     }
 
+    private func list(of source: LoomView) -> LoomRowPinList? {
+        state.list(scroll: source.firstScroll(), in: source.runtime)
+    }
+
     private func settle(after delay: TimeInterval) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, let view = self.view else { return }
-            let left = self.movedAt + LoomRowPinScrollState.rest - LoomHostClock.now
-            if left > 0.001 { return self.settle(after: left) }
+            if let left = self.state.scrollState.restDelay(at: LoomHostClock.now) { return self.settle(after: left) }
             guard self.state.scrollState.rested() else { return }
             self.tell(view, moving: false)
         }
