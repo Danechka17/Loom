@@ -207,6 +207,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             hostedPage?.followSwipes { wakeHostedPage() }
             if painter.swipes.tracksReveal { claimedWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) }
         }
+        if begins, precise, answer.consumed || answer.moved { wheelPath.holdsRust = true }
         if answer.moved { lookAfterRustScroll(p) }
         if precise, answer.consumed || answer.moved { rustTurnedAt = clock.now }
         if answer.consumed || answer.moved { loom_host_redraw() }
@@ -231,6 +232,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             springs = hostedPage?.isPulled == true
         }
         (rustWheelPoint, rustTurnedAt) = (nil, -.infinity)
+        wheelPath.holdsRust = false
         return springs
     }
 

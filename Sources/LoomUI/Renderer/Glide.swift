@@ -49,11 +49,12 @@ struct WheelPath {
 
     weak var taker: Screen?
     weak var owner: Element?
+    var holdsRust = false
 
     private var steps: [Step] = []
     private var last: (point: CGPoint, time: Double)?
 
-    var capturesScroll: Bool { owner != nil || taker?.wheelPath.capturesScroll == true }
+    var capturesScroll: Bool { owner != nil || holdsRust || taker?.wheelPath.capturesScroll == true }
 
     var screens: [Screen] {
         get { steps.compactMap(\.screen) }

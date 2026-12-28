@@ -31,3 +31,14 @@ extension Screen {
         return element.overscrollY
     }
 }
+
+extension Screen {
+    /// A glide goes on in the page that Rust holds.
+    var glidesInRustPage: Bool {
+        #if os(Linux) || os(Windows)
+        return drawsRustPage && glideOwner.map { $0.kind == .page && $0.time != nil } == true
+        #else
+        return false
+        #endif
+    }
+}
