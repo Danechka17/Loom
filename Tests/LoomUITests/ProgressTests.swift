@@ -1,10 +1,11 @@
+#if DEBUG && os(macOS)
 import AppKit
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
 @testable import LoomUI
 
-final class ProgressTests: XCTestCase {
+final class ProgressTests: RustPageTestCase {
     func view(_ source: String) throws -> LoomView {
         return try rendered(source, width: 100, height: 100, encoded: true)
     }
@@ -104,4 +105,72 @@ final class ProgressTests: XCTestCase {
         XCTAssertEqual(slide.timingFunction, CAMediaTimingFunction(name: .linear))
         XCTAssertNil(move(0.2, nil))
     }
+
+    private let rings = """
+    state p = 0.1
+    ScrollView {
+        VStack(spacing: 0) {
+            RadialProgress("fetching", progress: p).frame(width: 40, height: 40).background("#00000099").id("near")
+            Rectangle().frame(width: 40, height: 300)
+            RadialProgress("fetching", progress: p).frame(width: 40, height: 40).background("#00000099").id("far")
+            Rectangle().frame(width: 40, height: 300)
+        }
+    }.frame(width: 100, height: 100).id("scroll")
+    """
+
+    func testProgressLayersAreReleased() throws {
+        weak var weakView: LoomView?
+        try autoreleasepool {
+            let hand = try playPage("""
+            state s = "fetching"
+            ZStack { RadialProgress(s, progress: 0.4).frame(width: 40, height: 40).id("r"); InfiniteProgress().frame(width: 20, height: 20) }
+            """, size: CGSize(width: 100, height: 100)) { hand in
+                hand.view.runtime.set("s", .string("remote"))
+                hand.view.updateNow()
+                CATransaction.flush()
+            }
+            weakView = hand.view
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while weakView != nil && Date() < deadline {
+            autoreleasepool { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+        }
+        XCTAssertNil(weakView)
+    }
+
+    private func arcs(in root: CALayer?) -> [CAShapeLayer] {
+        guard let root else { return [] }
+        return ((root as? CAShapeLayer).flatMap { $0.animation(forKey: "strokeEnd") != nil ? [$0] : nil } ?? []) + (root.sublayers ?? []).flatMap(arcs)
+    }
+
+    func testRingsSettleWhereverTheyAreInTheScroll() throws {
+        _ = try playPage(rings, size: CGSize(width: 100, height: 100)) { hand in
+            let view = hand.view, page = try XCTUnwrap(view.rustPage)
+            let scroll = try XCTUnwrap(view.element(id: "scroll"))
+            view.scroll(scroll, toOffset: 340, animated: false)
+            view.updateNow()
+            view.scroll(scroll, toOffset: 0, animated: false)
+            view.updateNow()
+            func shown() -> [CAShapeLayer] { arcs(in: page.shownContent ?? view.layer) }
+            func resting(_ ring: CAShapeLayer) -> Bool { ring.strokeEnd == 0.9 && ring.presentation()?.strokeEnd == 0.9 }
+            view.runtime.set("p", .double(0.9))
+            view.updateNow()
+            CATransaction.flush()
+            XCTAssertEqual(shown().count, 2, "the ring in view and the ring far down the scroll")
+            XCTAssertTrue(shown().allSatisfy { ($0.presentation()?.strokeEnd ?? 1) < 0.9 }, "both rings are still on their way")
+            let deadline = Date().addingTimeInterval(5)
+            while !shown().allSatisfy(resting) && Date() < deadline { hand.showFrame() }
+            XCTAssertTrue(shown().allSatisfy(resting), "a ring never reached its progress")
+            let landed = shown().map { $0.animation(forKey: "strokeEnd") }
+            for _ in 0 ..< 6 {
+                view.updateNow()
+                CATransaction.flush()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            XCTAssertTrue(shown().allSatisfy(resting))
+            XCTAssertEqual(zip(shown().map { $0.animation(forKey: "strokeEnd") }, landed).filter { $0 === $1 }.count, 2, "a ring at rest is animated again")
+            XCTAssertFalse(view.frameClockRunning, "frames are still running for rings at rest")
+        }
+    }
 }
+#endif
